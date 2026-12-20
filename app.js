@@ -3249,8 +3249,8 @@ function renderAdminPanel() {
                 
                 let statusLabel = '';
                 if (d.status === 'suspended') statusLabel = '<span class="badge bg-red">ระงับเงินชั่วคราว</span>';
-                else if (d.status === 'resolved_refunded') statusLabel = '<span class="badge text-muted">คืนเงินผู้ซื้อแล้ว</span>';
-                else if (d.status === 'resolved_released') statusLabel = '<span class="badge status-green">โอนจ่ายผู้ขายแล้ว</span>';
+                else if (d.status === 'resolved_refunded') statusLabel = `<span class="badge text-muted">${isFirebaseEnabled ? 'บันทึกผลคืนเงิน (ยังไม่ยืนยันการโอน)' : 'จำลองคืนเงินผู้ซื้อ'}</span>`;
+                else if (d.status === 'resolved_released') statusLabel = `<span class="badge status-green">${isFirebaseEnabled ? 'บันทึกผลจ่ายเงิน (ยังไม่ยืนยันการโอน)' : 'จำลองจ่ายผู้ขาย'}</span>`;
                 
                 let priorityBadge = '';
                 if (d.aiPriority === 'HIGH') priorityBadge = '<span class="badge bg-red animate-pulse">HIGH</span>';
@@ -3356,7 +3356,9 @@ function renderAdminInvestigatorCard() {
     
     let actionsHtml = '';
     if (ticket.status === 'suspended') {
-        actionsHtml = `
+        actionsHtml = isFirebaseEnabled
+            ? '<div class="alert-box alert-warning">ยังตัดสินการโอนเงินจริงไม่ได้: ต้องเชื่อมผู้ให้บริการและบังคับสิทธิ์แอดมินที่เซิร์ฟเวอร์</div>'
+            : `
             <div style="display: flex; gap: 8px; margin-top: 10px;">
                 <button class="btn-danger" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;" onclick="adminResolveDispute('${ticket.id}', 'refund')">
                     <i class="fa-solid fa-rotate-left"></i> คืนเงินผู้ซื้อ
@@ -3367,7 +3369,7 @@ function renderAdminInvestigatorCard() {
             </div>
         `;
     } else {
-        const label = ticket.status === 'resolved_refunded' ? 'คืนเงินผู้ซื้อเรียบร้อย' : 'ปล่อยยอดเงินผู้ขายเรียบร้อย';
+        const label = ticket.status === 'resolved_refunded' ? 'บันทึกผลคืนเงิน' : 'บันทึกผลปล่อยยอด';
         actionsHtml = `
             <div class="alert-box alert-info text-center" style="margin-top: 10px; font-size: 12px;">
                 <i class="fa-solid fa-lock"></i> คำตัดสินสิ้นสุด: ${label}
@@ -3454,6 +3456,10 @@ function renderAdminInvestigatorCard() {
 }
 
 function adminResolveDispute(disputeId, verdict) {
+    if (isFirebaseEnabled) {
+        showToast('ยังตัดสินการโอนเงินจริงไม่ได้: ต้องตรวจธุรกรรมผ่านผู้ให้บริการและสิทธิ์แอดมินที่เซิร์ฟเวอร์', 'error');
+        return;
+    }
     const ticket = state.disputes.find(d => d.id === disputeId);
     if (!ticket) return;
 
@@ -3463,26 +3469,6 @@ function adminResolveDispute(disputeId, verdict) {
     }
 
     if (confirm('ยืนยันคำตัดสินการจ่ายเงินนี้หรือไม่?')) {
-        if (isFirebaseEnabled) {
-            db.collection('disputes').doc(disputeId).update({
-                status: verdict === 'refund' ? 'resolved_refunded' : 'resolved_released',
-                resolvedAt: Date.now()
-            });
-            db.collection('rooms').doc(ticket.roomId).update({
-                escrowStatus: 'released',
-                status: 'closed',
-                escrowMoneyState: verdict === 'refund' ? 'แอดมินยกเลิกดีลและคืนเงินผู้ซื้อ' : 'แอดมินปิดการระงับและปล่อยเงินโอนผู้ขาย'
-            });
-            db.collection('rooms').doc(ticket.roomId).collection('messages').add({
-                sender: 'system',
-                text: `⚖️ [คำตัดสินแอดมิน]: สิ้นสุดข้อพิพาท ทำการโอนย้ายยอดเงินจำนวน ฿${ticket.amount.toLocaleString()} ${verdict === 'refund' ? 'คืนผู้ซื้อ' : 'เข้าผู้ขาย'} เรียบร้อยแล้ว (ปิดดีลและห้องแชทถาวร)`,
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now(),
-                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                isSystem: true,
-                escrowState: 'released'
-            });
-        } else {
             const activeRoom = state.rooms.find(r => r.id === ticket.roomId);
             if (!activeRoom) return;
             
@@ -3490,10 +3476,10 @@ function adminResolveDispute(disputeId, verdict) {
             if (verdict === 'refund') {
                 ticket.status = 'resolved_refunded';
                 activeRoom.escrowStatus = 'released';
-                activeRoom.escrowMoneyState = 'แอดมินสั่งยกเลิกดีลและคืนเงินผู้ซื้อสำเร็จ';
+                activeRoom.escrowMoneyState = 'จำลองผลคืนเงินผู้ซื้อ (ไม่มีเงินจริง)';
                 activeRoom.messages.push({
                     sender: 'system',
-                    text: `⚖️ [คำตัดสินแอดมิน]: ข้อพิพาทได้รับอนุมัติ คืนเงิน ฿${activeRoom.escrowAmount.toLocaleString()} แก่ผู้ซื้อเรียบร้อย (ปิดดีลและห้องแชทถาวร)`,
+                    text: `⚖️ [โหมดจำลอง]: บันทึกผลคืนยอด ฿${activeRoom.escrowAmount.toLocaleString()} ให้ผู้ซื้อ ไม่มีการโอนเงินจริง`,
                     timestamp: getFormattedTime(),
                     clientTimestamp: Date.now(),
                     isSystem: true,
@@ -3502,10 +3488,10 @@ function adminResolveDispute(disputeId, verdict) {
             } else {
                 ticket.status = 'resolved_released';
                 activeRoom.escrowStatus = 'released';
-                activeRoom.escrowMoneyState = 'แอดมินสั่งปล่อยเงินดีลให้ผู้ขายสำเร็จ';
+                activeRoom.escrowMoneyState = 'จำลองผลปล่อยยอดผู้ขาย (ไม่มีเงินจริง)';
                 activeRoom.messages.push({
                     sender: 'system',
-                    text: `⚖️ [คำตัดสินแอดมิน]: ข้อพิพาทถูกปฏิเสธ ปล่อยเงิน ฿${activeRoom.escrowAmount.toLocaleString()} แก่ผู้ขายเรียบร้อย (ปิดดีลและห้องแชทถาวร)`,
+                    text: `⚖️ [โหมดจำลอง]: บันทึกผลปล่อยยอด ฿${activeRoom.escrowAmount.toLocaleString()} ให้ผู้ขาย ไม่มีการโอนเงินจริง`,
                     timestamp: getFormattedTime(),
                     clientTimestamp: Date.now(),
                     isSystem: true,
@@ -3513,7 +3499,6 @@ function adminResolveDispute(disputeId, verdict) {
                 });
             }
             updateViews();
-        }
     }
 }
 
