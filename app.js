@@ -200,6 +200,20 @@ function updateOnlineUserCountDisplay() {
     if (statUsers && isFirebaseEnabled) statUsers.innerText = `${computeOnlineUserCount()} คน (ออนไลน์)`;
 }
 
+function handleFirebaseAuthState(user) {
+    if (user && !user.isAnonymous && (user.email || user.phoneNumber)) {
+        handleUserSessionInit(user.email || user.phoneNumber.replace(/^\+66/, '0'), user.displayName, user.photoURL);
+        return;
+    }
+    if (state.loggedInUser || state.loginStep === 'app') {
+        localStorage.removeItem('flixo_saved_session');
+        resetSessionState();
+    } else {
+        sessionInitUid = null;
+        document.getElementById('login-container').style.display = 'flex';
+    }
+}
+
 // Initial Setup
 window.addEventListener('DOMContentLoaded', () => {
     setupOtpAutofocus();
@@ -213,17 +227,7 @@ window.addEventListener('DOMContentLoaded', () => {
             const data = JSON.parse(savedSession);
             handleUserSessionInit(data.identifier, data.displayName, data.photoURL);
         } else if (isFirebaseEnabled && typeof auth !== 'undefined' && auth) {
-            auth.onAuthStateChanged(user => {
-                // Anonymous sessions (used purely to satisfy Firestore auth,
-                // e.g. after the simulated-OTP login fallback) have no email
-                // or phone and must never be treated as a real identity here
-                // - doing so raced with the real login and hijacked it.
-                if (user && !user.isAnonymous && (user.email || user.phoneNumber)) {
-                    handleUserSessionInit(user.email || user.phoneNumber.replace(/^\+66/, '0'), user.displayName, user.photoURL);
-                } else {
-                    document.getElementById('login-container').style.display = 'flex';
-                }
-            });
+            auth.onAuthStateChanged(handleFirebaseAuthState);
         }
     } catch(e) { console.error("Auto login error:", e); }
 
