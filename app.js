@@ -208,7 +208,7 @@ window.addEventListener('DOMContentLoaded', () => {
     // Check for saved session to auto-login
     try {
         const savedSession = localStorage.getItem('flixo_saved_session');
-        if (savedSession) {
+        if (savedSession && !isFirebaseEnabled) {
             document.getElementById('login-container').style.display = 'none'; // Prevent flash
             const data = JSON.parse(savedSession);
             handleUserSessionInit(data.identifier, data.displayName, data.photoURL);
@@ -219,7 +219,9 @@ window.addEventListener('DOMContentLoaded', () => {
                 // or phone and must never be treated as a real identity here
                 // - doing so raced with the real login and hijacked it.
                 if (user && !user.isAnonymous && (user.email || user.phoneNumber)) {
-                    handleUserSessionInit(user.email || user.phoneNumber, user.displayName, user.photoURL);
+                    handleUserSessionInit(user.email || user.phoneNumber.replace(/^\+66/, '0'), user.displayName, user.photoURL);
+                } else {
+                    document.getElementById('login-container').style.display = 'flex';
                 }
             });
         }
@@ -691,31 +693,24 @@ function loginWithFacebook() {
 function handleUserSessionInit(identifier, displayName, photoURL) {
     if (!identifier) identifier = 'unknown@flixo.com';
     const cleanId = identifier.toLowerCase();
+    if (isFirebaseEnabled) {
+        const signedIn = auth?.currentUser;
+        const authPhone = signedIn?.phoneNumber?.replace(/^\+66/, '0');
+        if (!signedIn || signedIn.isAnonymous || (signedIn.email?.toLowerCase() !== cleanId && authPhone !== cleanId)) {
+            showToast('กรุณาเข้าสู่ระบบด้วย Firebase Authentication ให้สำเร็จก่อน', 'error');
+            document.getElementById('login-container').style.display = 'flex';
+            return;
+        }
+    }
     const isEmail = cleanId.includes('@');
     const searchField = isEmail ? 'email' : 'phone';
 
     if (isFirebaseEnabled && db) {
-        // Phone-OTP logins (real or simulated-fallback) and the admin bypass never call a
-        // Firebase Auth sign-in method, so auth.currentUser is null and Firestore rejects
-        // every read/write with permission-denied. Sign in anonymously first so this path
-        // still carries a real auth session, same as the Google/Facebook popup logins do.
-        const ensureAuth = (auth && !auth.currentUser)
-            ? auth.signInAnonymously().catch(err => console.warn("Anonymous auth failed:", err))
-            : Promise.resolve();
-
-        ensureAuth.then(() => db.collection('users').where(searchField, '==', cleanId).get())
+        // Firebase mode only accepts an authenticated identity matching this profile.
+        Promise.resolve().then(() => db.collection('users').where(searchField, '==', cleanId).get())
             .then(querySnapshot => {
                 let user;
                 if (querySnapshot.empty) {
-                    if (cleanId === 'tawannatv@gmail.com' || cleanId === '0830158022' || cleanId === '0831058022') {
-                        user = {
-                            id: '000-001',
-                            name: 'FLIXO Administrator',
-                            [searchField]: cleanId,
-                            kycStatus: 'verified',
-                            avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=admin`
-                        };
-                    } else {
                         const part1 = Math.floor(100 + Math.random() * 900).toString();
                         const part2 = Math.floor(100 + Math.random() * 900).toString();
                         const id = `${part1}-${part2}`;
@@ -727,26 +722,19 @@ function handleUserSessionInit(identifier, displayName, photoURL) {
                             kycStatus: 'unverified',
                             avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanId}`
                         };
-                    }
 
                     db.collection('users').doc(user.id).set(user, { merge: true })
                         .then(() => { enterMainApp(user); })
                         .catch(err => { console.warn("Failed to persist user profile:", err); enterMainApp(user); });
                 } else {
                     user = querySnapshot.docs[0].data();
-                    if (cleanId === 'tawannatv@gmail.com' || cleanId === '0830158022' || cleanId === '0831058022') {
-                        user.kycStatus = 'verified';
-                        if (photoURL && user.avatar && user.avatar.includes('dicebear')) {
-                            user.avatar = photoURL;
-                            db.collection('users').doc(user.id).update({ avatar: photoURL });
-                        }
-                    }
                     enterMainApp(user);
                 }
             })
             .catch(err => {
                 console.warn("Firestore access info:", err);
-                fallbackLocalLogin(cleanId, displayName, photoURL);
+                showToast('โหลดบัญชีจาก Firestore ไม่สำเร็จ กรุณาลองใหม่', 'error');
+                document.getElementById('login-container').style.display = 'flex';
             });
     } else {
         fallbackLocalLogin(cleanId, displayName, photoURL);
@@ -754,6 +742,10 @@ function handleUserSessionInit(identifier, displayName, photoURL) {
 }
 
 function fallbackLocalLogin(identifier, displayName, photoURL) {
+    if (isFirebaseEnabled) {
+        showToast('โหมดจำลองใช้ได้เฉพาะเมื่อไม่เชื่อม Firebase', 'error');
+        return;
+    }
     const isEmail = identifier.includes('@');
     const searchField = isEmail ? 'email' : 'phone';
 
@@ -808,12 +800,6 @@ function requestOtp() {
         return;
     }
     
-    if (phone === '0830158022' || phone === '0831058022') {
-        showToast('🔓 [Admin Bypass]: เข้าสู่ระบบแอดมินทันทีโดยไม่ใช้ OTP', 'success');
-        handleUserSessionInit(phone);
-        return;
-    }
-    
     if (isFirebaseEnabled && auth) {
         const formattedPhone = '+66' + phone.replace(/^0/, '');
         setupRecaptcha();
@@ -836,20 +822,14 @@ function requestOtp() {
                 btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> รับรหัส OTP';
                 btn.disabled = false;
                 recaptchaVerifier = null;
-                console.warn("Firebase SMS auth error, switching to simulation OTP:", err);
-                
-                const otp = Math.floor(100000 + Math.random() * 900000).toString();
-                state.otpCode = otp;
-                document.getElementById('otp-phone-display').innerText = formatPhoneNumber(phone);
-                document.getElementById('login-step-phone').classList.remove('active');
-                document.getElementById('login-step-otp').classList.add('active');
-                setTimeout(() => {
-                    triggerSmsNotification(otp);
-                    const otpInput = document.getElementById('otp-single-input');
-                    if (otpInput) { otpInput.value = ''; otpInput.focus(); }
-                }, 400);
+                console.warn('Firebase SMS auth error:', err);
+                showToast('ส่ง OTP ไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
             });
     } else {
+        if (isFirebaseEnabled) {
+            showToast('ระบบยืนยัน OTP ยังไม่พร้อม กรุณาลองใหม่ภายหลัง', 'error');
+            return;
+        }
         const otp = Math.floor(100000 + Math.random() * 900000).toString();
         state.otpCode = otp;
         document.getElementById('otp-phone-display').innerText = formatPhoneNumber(phone);
@@ -899,6 +879,10 @@ function verifyOtp() {
                 if (otpInput) { otpInput.value = ''; otpInput.focus(); }
             });
     } else {
+        if (isFirebaseEnabled) {
+            showToast('ยังไม่มีคำขอ OTP ที่ Firebase ยืนยัน กรุณาขอรหัสใหม่', 'error');
+            return;
+        }
         if (entered !== state.otpCode) {
             alert('รหัส OTP ไม่ถูกต้อง ดูรหัสจากป๊อปอัปสีส้มด้านบนหน้าจอ');
             if (otpInput) { otpInput.value = ''; otpInput.focus(); }
@@ -1039,12 +1023,19 @@ function formatPhoneNumber(num) {
 
 // ==========================================================================
 // Database Synchronizers (Multiplayer Realtime vs Fallback Local)
+// UI convenience only. Real admin authorization must be enforced by the backend.
+function hasAdminUiAccess() {
+    if (!state.loggedInUser) return false;
+    if (isFirebaseEnabled) return kycState.isAdmin === true;
+    return state.loggedInUser.id === '000-001' || ['0830158022', '0831058022'].includes(state.loggedInUser.phone);
+}
+
 // ==========================================================================
 
 function initRealtimeListeners() {
     if (!isFirebaseEnabled || !state.loggedInUser) return;
     try {
-        const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022' || state.loggedInUser.id === '000-001';
+        const isAdmin = hasAdminUiAccess();
         
         // 1. Listen to Deals (All rooms for admin, or user-specific rooms for regular members)
         let roomsRef = db.collection('rooms');
@@ -1413,7 +1404,7 @@ async function initiateDeal(role) {
     if (!partner || dealCreationPending || !['buyer', 'seller'].includes(role)) return;
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('ระเบียบความปลอดภัย: สมาชิกทั่วไปทุกคนต้องผ่านการยืนยันตัวตน (e-KYC) ให้สำเร็จก่อนเริ่มดีลซื้อขายในระบบ FLIXO');
         openKycModal();
@@ -1548,7 +1539,7 @@ async function initiateDeal(role) {
 function changeAppTab(tab) {
     // SECURITY ACCESS CONTROL: Only phone 0830158022 or 0831058022 can access admin tab (Frontend protection)
     if (tab === 'admin') {
-        const isAdmin = state.loggedInUser && (kycState.isAdmin || state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022');
+        const isAdmin = hasAdminUiAccess();
         if (!isAdmin) {
             alert('❌ [ความปลอดภัย FLIXO]: ปฏิเสธการเข้าถึง! บัญชีของคุณไม่มีสิทธิ์เข้าใช้งานระบบผู้ดูแลระบบ (Admin Only)');
             return; // Block navigation
@@ -1579,7 +1570,7 @@ function changeAppTab(tab) {
 function updateViews() {
     if (state.loginStep !== 'app') return;
     
-    const isAdmin = state.loggedInUser && (kycState.isAdmin || state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022');
+    const isAdmin = hasAdminUiAccess();
     
     // Toggle Admin Portal tab button visibility in the header dynamically
     const adminTabBtn = document.getElementById('tab-admin');
@@ -2576,7 +2567,7 @@ function sendProductProposal() {
     }
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('ระเบียบความปลอดภัย: สมาชิกทั่วไปทุกคนต้องผ่านการยืนยันตัวตน (e-KYC) ให้สำเร็จก่อนเริ่มส่งใบข้อเสนอขายในระบบ FLIXO');
         openKycModal();
@@ -2676,7 +2667,7 @@ function openPaymentQR(roomId, amount) {
         return;
     }
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('ระเบียบความปลอดภัย: คุณต้องยืนยันตัวตน e-KYC ให้สำเร็จก่อนดำเนินขั้นตอนชำระเงิน');
         openKycModal();
@@ -2818,7 +2809,7 @@ function handleDisputeFileChange(event) {
 
 // Dispute modal trigger & submission
 function triggerOpenDisputeModal(roomId) {
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('สมาชิกต้องยืนยันตัวตน (e-KYC) สำเร็จก่อนสร้างตั๋วพิพาทร้องเรียน');
         openKycModal();

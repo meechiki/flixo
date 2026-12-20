@@ -20,7 +20,7 @@ function setup(firebaseEnabled) {
         state: { loggedInUser: { phone: '0811111111', kycStatus: 'verified' }, rooms: [room], activeRoomId: room.id },
         db: { collection() { writes++; throw Error('Firestore write forbidden'); } },
         window: {}, document: { getElementById: el },
-        showToast: (...args) => notices.push(args), closeModal() {}, updateViews() {}, getFormattedTime: () => 'now',
+        showToast: (...args) => notices.push(args), hasAdminUiAccess: () => false, closeModal() {}, updateViews() {}, getFormattedTime: () => 'now',
         Math, Date
     });
     vm.runInContext(code, context);

@@ -35,7 +35,7 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
         document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
         setSearchUserStatus: (...args) => calls.status.push(args), changeAppTab: tab => calls.tabs.push(tab),
         getFormattedTime: () => 'now', firebase: { firestore: { FieldValue: { serverTimestamp: () => 'server-time' } } },
-        console: { error() {} }, alert() {}, openKycModal() {}
+        console: { error() {} }, alert() {}, openKycModal() {}, hasAdminUiAccess: () => false
     });
     vm.runInContext(code, context);
     return { context, state, el, buttons, calls, release };
