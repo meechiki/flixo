@@ -23,6 +23,10 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+function safeChatImageSource(value) {
+    return typeof value === 'string' && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : '';
+}
+
 // Paste your Firebase Credentials here:
 const firebaseConfig = {
   apiKey: "AIzaSyDQSm4FPvRiRdDLk6l6VvyOwvsbrOUefSQ",
@@ -2257,20 +2261,22 @@ function renderActiveChatMessagesUI() {
         } else if (msg.isProposal) {
             const prop = msg.proposal;
             const imgChar = MOCK_PHOTOS.product[prop.imageType] || '📦';
+            const encodedRoomId = encodeURIComponent(String(activeRoom.id)).replace(/'/g, '%27');
+            const proposalPrice = Number(prop.price);
             
             let btnActionHtml = '';
             if (isBuyer) {
                 if (activeRoom.escrowStatus === 'none') {
-                    const msgTs = msg.clientTimestamp;
+                    const msgTs = Number(msg.clientTimestamp);
                     btnActionHtml = `
                         <div class="proposal-payment-guide" style="margin-top: 6px;">
                             <p class="font-11 text-muted text-center" style="font-size:11px; opacity:0.85; margin-bottom: 6px;"><i class="fa-solid fa-circle-info"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระเงินจริง: รอระบบตรวจจากผู้ให้บริการ' : 'โหมดจำลองเท่านั้น ไม่มีการโอนเงินจริง'}</p>
                             ${!prop.rejected ? `
                             <div class="proposal-btn-group" style="display: flex; gap: 8px; align-items: center;">
-                                <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR('${activeRoom.id}', ${prop.price})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจชำระเงินจากผู้ให้บริการ"' : ''}>
+                                <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR(decodeURIComponent('${encodedRoomId}'), ${proposalPrice})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจชำระเงินจากผู้ให้บริการ"' : ''}>
                                     <i class="fa-solid fa-qrcode"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระ' : 'ดูการชำระเงินจำลอง'}
                                 </button>
-                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal('${activeRoom.id}', ${msgTs})" title="ปฏิเสธข้อเสนอนี้">
+                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal(decodeURIComponent('${encodedRoomId}'), ${msgTs})" title="ปฏิเสธข้อเสนอนี้">
                                     <i class="fa-solid fa-xmark"></i> ปฏิเสธ
                                 </button>
                             </div>
@@ -2319,11 +2325,11 @@ function renderActiveChatMessagesUI() {
                             <div class="proposal-info">
                                 <h4>${escapeHtml(prop.name)}</h4>
                                 <p>${escapeHtml(prop.desc)}</p>
-                                <div class="proposal-price-tag">฿${prop.price.toLocaleString()}</div>
+                                <div class="proposal-price-tag">฿${Number(prop.price).toLocaleString()}</div>
                             </div>
                         </div>
                         <div class="proposal-footer" style="padding: 12px 14px;">
-                            <button class="btn-secondary btn-sm" style="width:100%; border-radius: var(--radius-sm); padding: 7px 12px; font-size: 11.5px; font-weight: 500;" onclick="showProposalDetail(decodeURIComponent('${encodeURIComponent(JSON.stringify({name:prop.name,price:prop.price,category:prop.category,desc:prop.desc,imageBase64:prop.imageBase64}))  }'))"><i class="fa-solid fa-eye"></i> ดูรายละเอียดสินค้า</button>
+                            <button class="btn-secondary btn-sm" style="width:100%; border-radius: var(--radius-sm); padding: 7px 12px; font-size: 11.5px; font-weight: 500;" onclick="showProposalDetail(decodeURIComponent('${encodeURIComponent(JSON.stringify({name:prop.name,price:prop.price,category:prop.category,desc:prop.desc,imageBase64:prop.imageBase64})).replace(/'/g, '%27')}'))"><i class="fa-solid fa-eye"></i> ดูรายละเอียดสินค้า</button>
                             ${btnActionHtml}
                         </div>
                     </div>
@@ -2331,10 +2337,10 @@ function renderActiveChatMessagesUI() {
             `;
         } else {
             const isSelf = msg.sender === state.loggedInUser.id;
-            const imgSrc = msg.imageBase64 || msg.image;
+            const imgSrc = safeChatImageSource(msg.imageBase64 || msg.image);
             const imgHtml = imgSrc ? `
                 <div class="chat-msg-img-wrap">
-                    <img src="${imgSrc}" alt="รูปภาพในแชท" class="chat-msg-img" onclick="openFullImageModal('${imgSrc}')" />
+                    <img src="${imgSrc}" alt="รูปภาพในแชท" class="chat-msg-img" onclick="openFullImageModal(this.src)" />
                 </div>
             ` : '';
             const textHtml = msg.text ? `<p style="margin: 0; word-break: break-word;">${escapeHtml(msg.text)}</p>` : '';
@@ -2344,7 +2350,7 @@ function renderActiveChatMessagesUI() {
                     <div class="msg-bubble">
                         ${imgHtml}
                         ${textHtml}
-                        <span class="msg-meta">${msg.timestamp}</span>
+                        <span class="msg-meta">${escapeHtml(msg.timestamp)}</span>
                     </div>
                 </div>
             `;
@@ -2405,7 +2411,9 @@ function removeChatPendingImage() {
 
 function openFullImageModal(src) {
     const img = document.getElementById('full-image-viewer-src');
-    if (img) img.src = src;
+    const safeSource = safeChatImageSource(src);
+    if (!safeSource) return;
+    if (img) img.src = safeSource;
     openModal('modal-image-viewer');
 }
 
@@ -3627,9 +3635,10 @@ function showProposalDetail(propJson) {
             electronics:'🔌 เครื่องใช้ไฟฟ้า', beauty:'💄 เครื่องสำอาง',
             sport:'⚽ กีฬา', vehicle:'🚗 รถยนต์', digital:'💻 ดิจิทัล', other:'📦 อื่นๆ'
         };
-        const catLabel = categoryLabels[prop.category] || prop.category || 'สินค้าทั่วไป';
-        const imgHtml = prop.imageBase64 
-            ? `<img src="${prop.imageBase64}" alt="product" style="max-width:100%;max-height:260px;border-radius:12px;object-fit:contain;margin-bottom:15px;display:block;margin-left:auto;margin-right:auto;">`
+        const catLabel = escapeHtml(categoryLabels[prop.category] || prop.category || 'สินค้าทั่วไป');
+        const safeProductImage = safeChatImageSource(prop.imageBase64);
+        const imgHtml = safeProductImage
+            ? `<img src="${safeProductImage}" alt="product" style="max-width:100%;max-height:260px;border-radius:12px;object-fit:contain;margin-bottom:15px;display:block;margin-left:auto;margin-right:auto;">`
             : `<div style="font-size:72px;text-align:center;padding:20px;">${getCategoryEmoji(prop.category)}</div>`;
         document.getElementById('modal-product-detail-body').innerHTML = `
             <div>${imgHtml}</div>
