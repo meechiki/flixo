@@ -1,0 +1,75 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('let dealCreationPending = false;'), app.indexOf('// Unified Core Navigation'));
+
+function setup({ role = 'buyer', existing = false, failure = false, deferred = false } = {}) {
+    const elements = new Map();
+    const el = id => {
+        if (!elements.has(id)) elements.set(id, { value: '', style: {}, disabled: false });
+        return elements.get(id);
+    };
+    const buttons = [{ disabled: false }, { disabled: false }];
+    const calls = { adds: [], tabs: [], status: [] };
+    let release;
+    const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    const rooms = {
+        where() { return { async get() {
+            if (gate) await gate;
+            if (failure) throw new Error('offline');
+            return { forEach(fn) {
+                if (existing) fn({ id: 'old-room', data: () => ({ buyerId: role === 'buyer' ? 'me' : 'them', sellerId: role === 'seller' ? 'me' : 'them', status: 'open' }) });
+            } };
+        } }; },
+        async add(doc) {
+            calls.adds.push(doc);
+            return { id: 'new-room', collection() { return { add: async () => {} }; } };
+        }
+    };
+    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null };
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true, db: { collection: () => rooms },
+        document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
+        setSearchUserStatus: (...args) => calls.status.push(args), changeAppTab: tab => calls.tabs.push(tab),
+        getFormattedTime: () => 'now', firebase: { firestore: { FieldValue: { serverTimestamp: () => 'server-time' } } },
+        console: { error() {} }, alert() {}, openKycModal() {}
+    });
+    vm.runInContext(code, context);
+    return { context, state, el, buttons, calls, release };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role} opens one room with the correct roles and a visible pending state`, async () => {
+        const env = setup({ role, deferred: true });
+        const first = vm.runInContext(`initiateDeal('${role}')`, env.context);
+        assert.deepEqual(env.buttons.map(b => b.disabled), [true, true]);
+        assert.match(env.calls.status.at(-1)[0], /กำลังเปิด/);
+        await vm.runInContext(`initiateDeal('${role}')`, env.context);
+        env.release();
+        await first;
+        assert.equal(env.calls.adds.length, 1);
+        assert.equal(env.calls.adds[0].buyerId, role === 'buyer' ? 'me' : 'them');
+        assert.equal(env.calls.adds[0].sellerId, role === 'seller' ? 'me' : 'them');
+        assert.equal(env.state.activeRoomId, 'new-room');
+        assert.deepEqual(env.buttons.map(b => b.disabled), [false, false]);
+    });
+}
+
+test('backend failure leaves partner selected, enables retry, and reports error', async () => {
+    const env = setup({ failure: true });
+    await vm.runInContext("initiateDeal('buyer')", env.context);
+    assert.equal(env.calls.adds.length, 0);
+    assert.equal(env.state.searchResult.id, 'them');
+    assert.match(env.calls.status.at(-1)[0], /ลองอีกครั้ง/);
+    assert.deepEqual(env.buttons.map(b => b.disabled), [false, false]);
+});
+
+test('existing room is reused instead of creating another', async () => {
+    const env = setup({ existing: true });
+    await vm.runInContext("initiateDeal('buyer')", env.context);
+    assert.equal(env.state.activeRoomId, 'old-room');
+    assert.equal(env.calls.adds.length, 0);
+});

@@ -1425,9 +1425,10 @@ function showSearchResult(user) {
     if (inst) inst.style.display = 'none';
 }
 
-function initiateDeal(role) {
+let dealCreationPending = false;
+async function initiateDeal(role) {
     const partner = state.searchResult;
-    if (!partner) return;
+    if (!partner || dealCreationPending || !['buyer', 'seller'].includes(role)) return;
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
     const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
@@ -1445,10 +1446,15 @@ function initiateDeal(role) {
     const topic = `ดีลซื้อขายระหว่างผู้ขาย ${sellerName} และผู้ซื้อ ${buyerName}`;
     
     if (isFirebaseEnabled) {
-        db.collection('rooms')
-            .where('ids', 'array-contains', state.loggedInUser.id)
-            .get()
-            .then(querySnapshot => {
+        const roleButtons = document.querySelectorAll('#search-result-card .role-btn');
+        let roomOpened = false;
+        dealCreationPending = true;
+        roleButtons.forEach(button => { button.disabled = true; });
+        setSearchUserStatus('กำลังเปิดห้องสนทนา…');
+        try {
+            if (!db) throw new Error('Firestore unavailable');
+            const querySnapshot = await db.collection('rooms')
+                .where('ids', 'array-contains', state.loggedInUser.id).get();
                 let existingRoom = null;
                 querySnapshot.forEach(doc => {
                     const data = doc.data();
@@ -1475,21 +1481,27 @@ function initiateDeal(role) {
                     dispute: null
                 };
                 
-                db.collection('rooms').add(newDoc)
-                    .then(docRef => {
-                        state.activeRoomId = docRef.id;
-                        docRef.collection('messages').add({
+                const docRef = await db.collection('rooms').add(newDoc);
+                state.activeRoomId = docRef.id;
+                roomOpened = true;
+                changeAppTab('deals');
+                // A failed welcome message must not hide a successfully created room.
+                docRef.collection('messages').add({
                             sender: 'system',
                             text: `ห้องแชทซื้อขายคุ้มครองโดย FLIXO`,
                             timestamp: getFormattedTime(),
                             clientTimestamp: Date.now(),
                             serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
                             isSystem: true
-                        });
-                        
-                        changeAppTab('deals');
-                    });
-            });
+                }).catch(err => console.error('Welcome message failed:', err));
+        } catch (err) {
+            console.error('Opening deal failed:', err);
+            setSearchUserStatus('เปิดห้องสนทนาไม่สำเร็จ กรุณาลองอีกครั้ง', true);
+        } finally {
+            dealCreationPending = false;
+            roleButtons.forEach(button => { button.disabled = false; });
+        }
+        if (!roomOpened) return;
     } else {
         let activeDeal = state.rooms.find(r => 
             ((r.buyerId === state.loggedInUser.id && r.sellerId === partner.id && role === 'buyer') ||

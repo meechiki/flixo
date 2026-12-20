@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const app = fs.readFileSync('app.js', 'utf8');
-const searchCode = app.slice(app.indexOf('let searchUserRequest = 0;'), app.indexOf('function initiateDeal(role)'));
+const searchCode = app.slice(app.indexOf('let searchUserRequest = 0;'), app.indexOf('let dealCreationPending = false;'));
 
 function setup({ user = null, fail = false, firebase = true } = {}) {
     const elements = new Map();
