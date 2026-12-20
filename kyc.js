@@ -49,15 +49,18 @@ async function refreshKycStatus() {
         if (generation !== kycState.generation) return;
         kycState.isAdmin = token.claims.kycAdmin === true;
         if (kycState.isAdmin) {
-            document.getElementById('tab-admin').style.display = '';
             refreshKycQueue();
         }
     } catch (error) {
         if (generation !== kycState.generation) return;
         kycState.status = 'unverified';
+        kycState.isAdmin = false;
         kycState.serviceError = kycError(error);
         kycState.serviceChecked = true;
     }
+    const adminTab = document.getElementById('tab-admin');
+    if (adminTab) adminTab.style.display = kycState.isAdmin ? 'flex' : 'none';
+    if (!kycState.isAdmin && state.activeTab === 'admin') changeAppTab('dashboard');
     if (state.loggedInUser) renderProfileKyc();
     if (document.getElementById('modal-kyc').style.display === 'flex') renderKycStep();
 }
