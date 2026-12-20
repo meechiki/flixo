@@ -2359,15 +2359,17 @@ function renderActiveChatMessagesUI() {
     if (typeof updateProposalUI === 'function') updateProposalUI();
 }
 
+let chatImageSelectionRequest = 0;
 function handleChatImageSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-        showToast('⚠️ รูปภาพขนาดใหญ่เกิน 5MB', 'error');
-        return;
-    }
+    if (!validateImageFile(file)) return;
+    const roomId = state.activeRoomId;
+    const userId = state.loggedInUser?.id;
+    const request = ++chatImageSelectionRequest;
     
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== chatImageSelectionRequest || state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) return;
         window.pendingChatImageBase64 = resizedBase64;
         const previewBar = document.getElementById('chat-img-preview-bar');
         const previewThumb = document.getElementById('chat-img-preview-thumb');
@@ -2380,6 +2382,7 @@ function handleChatImageSelect(event) {
 }
 
 function removeChatPendingImage() {
+    chatImageSelectionRequest++;
     window.pendingChatImageBase64 = null;
     const previewBar = document.getElementById('chat-img-preview-bar');
     const fileInput = document.getElementById('chat-img-file-input');
