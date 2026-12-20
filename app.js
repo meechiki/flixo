@@ -2031,6 +2031,26 @@ function showMobileDealDetails() {
     }
 }
 
+function applyChatComposerState(room, userId) {
+    const banKey = `flixo_chat_banned_until_${userId}_${room.id}`;
+    const bannedUntil = Number(localStorage.getItem(banKey)) || 0;
+    const isBanned = Date.now() < bannedUntil;
+    const isCompleted = room.escrowStatus === 'released' || room.status === 'closed' || state.closedRooms.includes(room.id);
+    const disabled = isBanned || isCompleted;
+    const chatInput = document.getElementById('active-chat-input');
+    const status = document.getElementById('chat-compose-status');
+    const reason = isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : '';
+    if (chatInput) {
+        chatInput.disabled = disabled;
+        chatInput.placeholder = reason || 'พิมพ์ข้อความเจรจา...';
+        if (disabled) chatInput.value = '';
+    }
+    for (const element of [document.querySelector('.chat-input-area button.btn-primary'), document.getElementById('btn-bell-notify'), document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
+        if (element) element.disabled = disabled;
+    }
+    if (status) status.textContent = reason;
+}
+
 function renderDealChatWindow() {
     if (typeof removeChatPendingImage === 'function') removeChatPendingImage();
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
@@ -2071,50 +2091,7 @@ function renderDealChatWindow() {
     inputArea.style.display = 'flex';
     detailsPanel.style.display = 'block';
     
-    // Check ban status (Spec 1.3.1.2.3: scoped to this room, see sendDealMessage/handleChatWarning)
-    const banKey = `flixo_chat_banned_until_${state.loggedInUser.id}_${activeRoom.id}`;
-    const bannedUntil = parseInt(localStorage.getItem(banKey) || '0');
-    const inputField = document.getElementById('active-chat-input');
-    const sendBtn = document.querySelector('.chat-input-area button.btn-primary');
-
-    if (Date.now() < bannedUntil) {
-        if (inputField) {
-            inputField.disabled = true;
-            inputField.placeholder = "ห้องแชทนี้ถูกระงับชั่วคราว...";
-            inputField.value = '';
-        }
-        if (sendBtn) sendBtn.disabled = true;
-    } else {
-        if (inputField) {
-            inputField.disabled = false;
-            inputField.placeholder = "พิมพ์ข้อความเจรจา...";
-        }
-        if (sendBtn) sendBtn.disabled = false;
-    }
-    
-    const isCompleted = activeRoom.escrowStatus === 'released' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id);
-    const bellBtn = document.getElementById('btn-bell-notify');
-    const chatInput = document.getElementById('active-chat-input');
-    const chatImgInput = document.getElementById('chat-img-file-input');
-    
-    if (isCompleted) {
-        if (chatInput) { 
-            chatInput.disabled = true; 
-            chatInput.placeholder = '🔒 ดีลนี้เสร็จสมบูรณ์เรียบร้อยแล้ว (ปิดการส่งข้อความ)'; 
-            chatInput.value = '';
-        }
-        if (sendBtn) sendBtn.disabled = true;
-        if (bellBtn) bellBtn.disabled = true;
-        if (chatImgInput) chatImgInput.disabled = true;
-    } else {
-        if (chatInput) { 
-            chatInput.disabled = false; 
-            chatInput.placeholder = 'พิมพ์ข้อความเจรจา...'; 
-        }
-        if (sendBtn) sendBtn.disabled = false;
-        if (bellBtn) bellBtn.disabled = false;
-        if (chatImgInput) chatImgInput.disabled = false;
-    }
+    applyChatComposerState(activeRoom, state.loggedInUser.id);
     
     const isBuyer = activeRoom.buyerId === state.loggedInUser.id;
     const partnerId = isBuyer ? activeRoom.sellerId : activeRoom.buyerId;
