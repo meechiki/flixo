@@ -20,7 +20,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, db: {
+        state, isFirebaseEnabled: true, productImagePreparingKey: null, db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
                 update() { calls.update++; }, set() { calls.set++; },
@@ -77,4 +77,21 @@ test('finishing an earlier room send does not clear the current room form', asyn
     env.release();
     await sending;
     assert.equal(env.el('prop-name').value, 'ร่างห้องใหม่');
+});
+
+test('offer without a product photo is kept on the form', async () => {
+    const env = setup();
+    env.context.window.propImageBase64 = null;
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.equal(env.el('prop-name').value, 'สินค้า');
+    assert.match(env.notices.at(-1)[0], /แนบรูปสินค้า/);
+});
+
+test('offer cannot send while its product photo is being prepared', async () => {
+    const env = setup();
+    env.context.productImagePreparingKey = 'seller:room-1';
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.match(env.notices.at(-1)[0], /กำลังเตรียมรูป/);
 });

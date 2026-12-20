@@ -2040,6 +2040,7 @@ let renderedChatDraftKey = null;
 function restoreChatDraftForRoom(room) {
     const nextKey = room && state.loggedInUser ? `${state.loggedInUser.id}:${room.id}` : null;
     if (nextKey === renderedChatDraftKey) return;
+    if (renderedChatDraftKey !== null && typeof removeProductImage === 'function') removeProductImage();
     const input = document.getElementById('active-chat-input');
     if (renderedChatDraftKey) {
         chatDrafts.set(renderedChatDraftKey, {
@@ -2570,6 +2571,10 @@ function simulateChatbotResponse(room, text) {
 let proposalSending = false;
 async function sendProductProposal() {
     if (proposalSending) return;
+    if (productImagePreparingKey === `${state.loggedInUser?.id}:${state.activeRoomId}`) {
+        showToast('กำลังเตรียมรูปสินค้า กรุณารอสักครู่', 'info');
+        return;
+    }
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
     
@@ -2607,6 +2612,10 @@ async function sendProductProposal() {
     
     if (!name || isNaN(price) || price <= 0) {
         showToast('❌ กรุณากรอกชื่อสินค้าและราคาให้ถูกต้อง', 'error');
+        return;
+    }
+    if (!imageBase64) {
+        showToast('กรุณาแนบรูปสินค้าก่อนส่งใบเสนอราคา', 'error');
         return;
     }
     
@@ -3611,12 +3620,28 @@ function formatPriceInput(el) {
     el.value = raw ? parseInt(raw, 10).toLocaleString('th-TH') : '';
 }
 
+let productImageRequest = 0;
+let productImagePreparingKey = null;
 function handleProductImageUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { showToast('❌ ไฟล์ใหญ่เกิน 5MB', 'error'); return; }
+    if (!validateImageFile(file)) return;
+    const roomId = state.activeRoomId;
+    const userId = state.loggedInUser?.id;
+    const request = ++productImageRequest;
+    productImagePreparingKey = `${userId}:${roomId}`;
+    const status = document.getElementById('proposal-upload-status');
+    if (status) status.textContent = 'กำลังเตรียมรูปสินค้า…';
+    updateProposalUI();
     
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== productImageRequest) return;
+        productImagePreparingKey = null;
+        if (state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) {
+            if (status) status.textContent = '';
+            updateProposalUI();
+            return;
+        }
         window.propImageBase64 = resizedBase64;
         const preview = document.getElementById('product-img-preview');
         const wrap = document.getElementById('product-img-preview-wrap');
@@ -3624,10 +3649,25 @@ function handleProductImageUpload(event) {
         if (preview) preview.src = resizedBase64;
         if (wrap) wrap.style.display = 'block';
         if (placeholder) placeholder.style.display = 'none';
+        if (status) status.textContent = '';
+        updateProposalUI();
+    }, function() {
+        if (request !== productImageRequest) return;
+        productImagePreparingKey = null;
+        if (state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) {
+            if (status) status.textContent = '';
+            updateProposalUI();
+            return;
+        }
+        if (status) status.textContent = 'อ่านรูปสินค้าไม่สำเร็จ กรุณาเลือกใหม่';
+        showToast('อ่านรูปสินค้าไม่สำเร็จ กรุณาเลือกใหม่', 'error');
+        updateProposalUI();
     });
 }
 
 function removeProductImage() {
+    productImageRequest++;
+    productImagePreparingKey = null;
     window.propImageBase64 = null;
     const wrap = document.getElementById('product-img-preview-wrap');
     const placeholder = document.getElementById('upload-placeholder');
@@ -3635,6 +3675,9 @@ function removeProductImage() {
     if (wrap) wrap.style.display = 'none';
     if (placeholder) placeholder.style.display = 'flex';
     if (input) input.value = '';
+    const status = document.getElementById('proposal-upload-status');
+    if (status) status.textContent = '';
+    updateProposalUI();
 }
 
 function updateWordCount() {
@@ -3964,9 +4007,9 @@ function updateProposalUI() {
     if (!activeRoom) return;
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
     if (!sendBtn) return;
-    if (proposalSending) {
+    if (proposalSending || productImagePreparingKey === `${state.loggedInUser?.id}:${activeRoom.id}`) {
         sendBtn.disabled = true;
-        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...';
+        sendBtn.innerHTML = proposalSending ? '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...' : '<i class="fa-solid fa-spinner fa-spin"></i> กำลังเตรียมรูป...';
         return;
     }
     

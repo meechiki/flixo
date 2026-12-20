@@ -507,17 +507,18 @@
                                 <div class="form-group">
                                     <label>รูปภาพสินค้า <span class="req">*</span></label>
                                     <div class="product-image-upload-area" id="product-img-upload-area">
-                                        <input type="file" id="prop-img-file" accept="image/*" style="display:none" onchange="handleProductImageUpload(event)">
+                                        <input type="file" id="prop-img-file" accept="image/jpeg,image/png" style="display:none" onchange="handleProductImageUpload(event)">
                                         <div class="upload-placeholder" id="upload-placeholder" onclick="document.getElementById('prop-img-file').click()">
                                             <i class="fa-solid fa-cloud-arrow-up"></i>
                                             <span>คลิกเพื่ออัปโหลดรูปภาพ</span>
-                                            <span class="text-muted font-10">PNG, JPG, WEBP ขนาดไม่เกิน 5MB</span>
+                                            <span class="text-muted font-10">PNG, JPG ขนาดไม่เกิน 5MB</span>
                                         </div>
                                         <div id="product-img-preview-wrap" style="display:none;">
                                             <img id="product-img-preview" src="" alt="preview" class="product-img-preview-img">
                                             <button class="btn-icon remove-img-btn" onclick="removeProductImage()" title="ลบรูปภาพ"><i class="fa-solid fa-xmark"></i></button>
                                         </div>
                                     </div>
+                                    <p id="proposal-upload-status" role="status" aria-live="polite" class="chat-compose-status"></p>
                                 </div>
 
                                 <button class="btn-accent btn-block mt-5 btn-glow" onclick="sendProductProposal()" style="box-shadow: 0 4px 15px rgba(255,255,255,0.4);">
