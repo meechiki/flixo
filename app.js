@@ -1223,26 +1223,8 @@ function checkSimulatedDeliveryStatus(rooms) {
 // rooms snapshot.
 const AUTO_RELEASE_MS = 4 * 24 * 60 * 60 * 1000;
 function checkAutoReleaseEscrow(rooms) {
-    if (!isFirebaseEnabled || !db) return;
-    rooms.forEach(room => {
-        if (room.escrowStatus === 'held' && room.deliveredAt && (Date.now() - room.deliveredAt) > AUTO_RELEASE_MS) {
-            db.collection('rooms').doc(room.id).update({
-                escrowStatus: 'released',
-                status: 'closed',
-                escrowMoneyState: 'ระบบปล่อยเงินอัตโนมัติ (ผู้ซื้อไม่ยืนยันภายใน 4 วันหลังพัสดุนำจ่ายสำเร็จ)'
-            }).then(() => {
-                db.collection('rooms').doc(room.id).collection('messages').add({
-                    sender: 'system',
-                    text: `🔒 [ระบบตัวกลาง]: ครบกำหนด 4 วันหลังพัสดุนำจ่ายสำเร็จโดยไม่มีการยืนยันรับสินค้า ระบบปล่อยเงิน ฿${(room.escrowAmount || 0).toLocaleString()} ให้ผู้ขายโดยอัตโนมัติ และปิดห้องแชทถาวร (สถานะนำจ่ายสำเร็จจากผู้ให้บริการขนส่งใช้เป็นหลักฐานประกอบการพิจารณาหากมีข้อพิพาทภายหลัง)`,
-                    timestamp: getFormattedTime(),
-                    clientTimestamp: Date.now(),
-                    serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                    isSystem: true,
-                    escrowState: 'released'
-                });
-            }).catch(err => console.warn('Auto-release failed:', err));
-        }
-    });
+    // Deliberately disabled until a server scheduler can verify delivery,
+    // disputes and provider-controlled payout. Client timestamps prove none of these.
 }
 
 // Spec 1.3.5.3: dispute records are purged 90 days after they were resolved.
@@ -2107,7 +2089,7 @@ function renderDealChatWindow() {
     
     let escrowBadgeHtml = '';
     if (activeRoom.escrowStatus === 'held') {
-        escrowBadgeHtml = '<span class="badge badge-success"><i class="fa-solid fa-vault"></i> เงินกักเก็บในระบบกลาง (Hold)</span>';
+        escrowBadgeHtml = `<span class="badge badge-success"><i class="fa-solid fa-vault"></i> ${isFirebaseEnabled ? 'สถานะ Hold (ยังไม่ยืนยันจากผู้ให้บริการ)' : 'กักยอดจำลอง (ไม่มีเงินจริง)'}</span>`;
     } else if (activeRoom.escrowStatus === 'released') {
         escrowBadgeHtml = '<span class="badge badge-success bg-teal"><i class="fa-solid fa-check"></i> ดีลเสร็จสมบูรณ์ (Released)</span>';
     } else if (activeRoom.escrowStatus === 'suspended') {
@@ -2138,7 +2120,7 @@ function renderDealChatWindow() {
             if (escrowPrice) escrowPrice.innerText = `฿${activeRoom.escrowAmount.toLocaleString()}`;
             
             if (activeRoom.escrowStatus === 'held') {
-                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> เงินเข้าระบบกองกลางเรียบร้อย';
+                if (moneyState) moneyState.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}`;
                 actionContainer.innerHTML = `
                     <input type="file" id="receipt-evidence-file-input" accept="image/jpeg,image/jpg,image/png" style="display:none" onchange="handleReceiptEvidenceSelect(event)">
                     <div id="receipt-evidence-preview-wrap" style="display:none; margin-bottom:8px; text-align:center;">
@@ -2182,7 +2164,7 @@ function renderDealChatWindow() {
             if (sellerEscrowPrice) sellerEscrowPrice.innerText = `฿${activeRoom.escrowAmount.toLocaleString()}`;
             
             if (activeRoom.escrowStatus === 'held') {
-                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> เงินเข้าระบบกองกลางเรียบร้อย';
+                if (sellerMoneyState) sellerMoneyState.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}`;
                 if (sellerActionContainer) {
                     sellerActionContainer.innerHTML = `
                         <button class="btn-danger btn-block" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
@@ -2254,11 +2236,11 @@ function renderActiveChatMessagesUI() {
                     const msgTs = msg.clientTimestamp;
                     btnActionHtml = `
                         <div class="proposal-payment-guide" style="margin-top: 6px;">
-                            <p class="font-11 text-muted text-center" style="font-size:11px; opacity:0.85; margin-bottom: 6px;"><i class="fa-solid fa-circle-info"></i> สแกนชำระผ่าน PromptPay บัญชีกลาง</p>
+                            <p class="font-11 text-muted text-center" style="font-size:11px; opacity:0.85; margin-bottom: 6px;"><i class="fa-solid fa-circle-info"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระเงินจริง: รอระบบตรวจจากผู้ให้บริการ' : 'โหมดจำลองเท่านั้น ไม่มีการโอนเงินจริง'}</p>
                             ${!prop.rejected ? `
                             <div class="proposal-btn-group" style="display: flex; gap: 8px; align-items: center;">
-                                <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR('${activeRoom.id}', ${prop.price})">
-                                    <i class="fa-solid fa-qrcode"></i> เปิด QR แสกนชำระ
+                                <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR('${activeRoom.id}', ${prop.price})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจชำระเงินจากผู้ให้บริการ"' : ''}>
+                                    <i class="fa-solid fa-qrcode"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระ' : 'ดูการชำระเงินจำลอง'}
                                 </button>
                                 <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal('${activeRoom.id}', ${msgTs})" title="ปฏิเสธข้อเสนอนี้">
                                     <i class="fa-solid fa-xmark"></i> ปฏิเสธ
@@ -2633,6 +2615,10 @@ function sendProductProposal() {
 
 // QR payments
 function openPaymentQR(roomId, amount) {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดรับชำระเงินจริง: ต้องตรวจสถานะจากผู้ให้บริการก่อน', 'warning');
+        return;
+    }
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
     const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
@@ -2647,9 +2633,6 @@ function openPaymentQR(roomId, amount) {
     const targetRoom = state.rooms.find(r => r.id === roomId);
     if (targetRoom) {
         targetRoom.escrowAmount = amount;
-        if (isFirebaseEnabled && db) {
-            db.collection('rooms').doc(roomId).update({ escrowAmount: amount });
-        }
     }
     
     document.getElementById('qr-pay-amount').innerText = `฿${amount.toLocaleString()}`;
@@ -2658,47 +2641,30 @@ function openPaymentQR(roomId, amount) {
 }
 
 function simulateKycPaymentSuccess() {
+    if (isFirebaseEnabled) {
+        showToast('ไม่สามารถจำลองการชำระเงินในระบบที่เชื่อม Firebase', 'error');
+        return;
+    }
     const roomId = window.pendingPaymentRoomId || state.activeRoomId;
     const activeRoom = state.rooms.find(r => r.id === roomId);
     if (!activeRoom) return;
     
     const amount = window.pendingPaymentAmount || activeRoom.escrowAmount || 0;
-    activeRoom.escrowAmount = amount;
-    activeRoom.escrowStatus = 'held';
-    
     closeModal('modal-qr-pay');
-    
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(activeRoom.id).update({
-            escrowStatus: 'held',
-            escrowAmount: amount,
-            escrowMoneyState: 'กักเงินเข้ากระเป๋าบัญชีตัวกลางสำเร็จ'
-        });
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            sender: 'system',
-            text: `ยอดเงินจำนวน ฿${amount.toLocaleString()} ถูกแสกนชำระและตรวจผ่าน API เข้ากักเก็บใน vault เรียบร้อยแล้ว ( Hold )`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            isSystem: true,
-            escrowState: 'held'
-        });
-    } else {
-        // Local Fallback
-        activeRoom.escrowStatus = 'held';
-        activeRoom.escrowAmount = amount;
-        activeRoom.escrowMoneyState = 'กักยอดเงินกลางระบบสำเร็จ';
-        activeRoom.messages.push({
-            sender: 'system',
-            text: `ยอดเงินจำนวน ฿${amount.toLocaleString()} ถูกแสกนชำระและตรวจผ่าน API เข้ากักเก็บใน vault เรียบร้อยแล้ว ( Hold )`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            isSystem: true,
-            escrowState: 'held'
-        });
-        updateViews();
-    }
-    showToast(`✅ ชำระเงินกักเก็บ ฿${amount.toLocaleString()} เข้าบัญชีกลางสำเร็จ!`, 'success');
+    // Local prototype only: no provider payment or held funds.
+    activeRoom.escrowStatus = 'held';
+    activeRoom.escrowAmount = amount;
+    activeRoom.escrowMoneyState = 'สถานะกักยอดจำลอง (ไม่มีเงินจริง)';
+    activeRoom.messages.push({
+        sender: 'system',
+        text: `[โหมดจำลอง] ตั้งสถานะกักยอด ฿${amount.toLocaleString()} เพื่อทดสอบขั้นตอนเท่านั้น ไม่มีการชำระหรือกักเงินจริง`,
+        timestamp: getFormattedTime(),
+        clientTimestamp: Date.now(),
+        isSystem: true,
+        escrowState: 'held'
+    });
+    updateViews();
+    showToast(`จำลองสถานะกักยอด ฿${amount.toLocaleString()} แล้ว (ไม่มีเงินจริง)`, 'success');
 }
 
 // Spec 1.3.1.10: buyer must attach a photo of the item's actual received
@@ -2732,6 +2698,10 @@ function triggerConfirmReceiptFlow(roomId) {
 }
 
 function confirmEscrowReceipt(roomId) {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดการปล่อยเงิน: ต้องตรวจยอดและสั่งโอนผ่านผู้ให้บริการที่อนุมัติ', 'warning');
+        return;
+    }
     const activeRoom = state.rooms.find(r => r.id === roomId);
     if (!activeRoom) return;
 
