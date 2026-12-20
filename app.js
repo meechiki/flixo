@@ -690,54 +690,53 @@ function loginWithFacebook() {
     }
 }
 
-function handleUserSessionInit(identifier, displayName, photoURL) {
+let sessionInitUid = null;
+async function handleUserSessionInit(identifier, displayName, photoURL) {
     if (!identifier) identifier = 'unknown@flixo.com';
     const cleanId = identifier.toLowerCase();
-    if (isFirebaseEnabled) {
-        const signedIn = auth?.currentUser;
-        const authPhone = signedIn?.phoneNumber?.replace(/^\+66/, '0');
-        if (!signedIn || signedIn.isAnonymous || (signedIn.email?.toLowerCase() !== cleanId && authPhone !== cleanId)) {
-            showToast('กรุณาเข้าสู่ระบบด้วย Firebase Authentication ให้สำเร็จก่อน', 'error');
-            document.getElementById('login-container').style.display = 'flex';
-            return;
-        }
-    }
-    const isEmail = cleanId.includes('@');
-    const searchField = isEmail ? 'email' : 'phone';
-
-    if (isFirebaseEnabled && db) {
-        // Firebase mode only accepts an authenticated identity matching this profile.
-        Promise.resolve().then(() => db.collection('users').where(searchField, '==', cleanId).get())
-            .then(querySnapshot => {
-                let user;
-                if (querySnapshot.empty) {
-                        const part1 = Math.floor(100 + Math.random() * 900).toString();
-                        const part2 = Math.floor(100 + Math.random() * 900).toString();
-                        const id = `${part1}-${part2}`;
-
-                        user = {
-                            id: id,
-                            name: displayName || `User ${id}`,
-                            [searchField]: cleanId,
-                            kycStatus: 'unverified',
-                            avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanId}`
-                        };
-
-                    db.collection('users').doc(user.id).set(user, { merge: true })
-                        .then(() => { enterMainApp(user); })
-                        .catch(err => { console.warn("Failed to persist user profile:", err); enterMainApp(user); });
-                } else {
-                    user = querySnapshot.docs[0].data();
-                    enterMainApp(user);
-                }
-            })
-            .catch(err => {
-                console.warn("Firestore access info:", err);
-                showToast('โหลดบัญชีจาก Firestore ไม่สำเร็จ กรุณาลองใหม่', 'error');
-                document.getElementById('login-container').style.display = 'flex';
-            });
-    } else {
+    if (!isFirebaseEnabled) {
         fallbackLocalLogin(cleanId, displayName, photoURL);
+        return;
+    }
+
+    const signedIn = auth?.currentUser;
+    const authPhone = signedIn?.phoneNumber?.replace(/^\+66/, '0');
+    if (!signedIn?.uid || signedIn.isAnonymous || (signedIn.email?.toLowerCase() !== cleanId && authPhone !== cleanId)) {
+        showToast('กรุณาเข้าสู่ระบบด้วย Firebase Authentication ให้สำเร็จก่อน', 'error');
+        document.getElementById('login-container').style.display = 'flex';
+        return;
+    }
+    if (sessionInitUid === signedIn.uid) return;
+    sessionInitUid = signedIn.uid;
+
+    const searchField = cleanId.includes('@') ? 'email' : 'phone';
+    try {
+        if (!db) throw new Error('Firestore unavailable');
+        const querySnapshot = await db.collection('users').where(searchField, '==', cleanId).get();
+        let user;
+        if (querySnapshot.empty) {
+            const part1 = Math.floor(100 + Math.random() * 900).toString();
+            const part2 = Math.floor(100 + Math.random() * 900).toString();
+            const id = `${part1}-${part2}`;
+            user = {
+                id,
+                name: displayName || `User ${id}`,
+                [searchField]: cleanId,
+                kycStatus: 'unverified',
+                avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanId}`
+            };
+            await db.collection('users').doc(id).set(user, { merge: true });
+        } else {
+            user = querySnapshot.docs[0].data();
+        }
+        if (sessionInitUid !== signedIn.uid || auth.currentUser?.uid !== signedIn.uid) return;
+        enterMainApp(user);
+    } catch (err) {
+        if (sessionInitUid !== signedIn.uid) return;
+        sessionInitUid = null;
+        console.warn('Firestore profile initialization failed:', err);
+        showToast('โหลดบัญชีจาก Firestore ไม่สำเร็จ กรุณาลองใหม่', 'error');
+        document.getElementById('login-container').style.display = 'flex';
     }
 }
 
@@ -972,6 +971,7 @@ function enterMainApp(user) {
 }
 
 function resetSessionState() {
+    sessionInitUid = null;
     stopKycSession();
     unsubscribeAllListeners();
     stopPresenceHeartbeat();

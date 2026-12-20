@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const app = fs.readFileSync('app.js', 'utf8');
-const initCode = app.slice(app.indexOf('function handleUserSessionInit('), app.indexOf('function fallbackLocalLogin('));
+const initCode = app.slice(app.indexOf('let sessionInitUid = null;'), app.indexOf('function fallbackLocalLogin('));
 const otpCode = app.slice(app.indexOf('function requestOtp('), app.indexOf('function backToPhoneLogin('));
 const adminCode = app.slice(app.indexOf('function hasAdminUiAccess('), app.indexOf('function initRealtimeListeners('));
 
@@ -32,13 +32,13 @@ test('saved identifier without Firebase identity cannot open an account', () => 
 });
 
 test('identifier must match the signed-in Firebase account', () => {
-    const env = authSetup({ email: 'one@example.com', isAnonymous: false });
+    const env = authSetup({ uid: 'uid-one', email: 'one@example.com', isAnonymous: false });
     vm.runInContext("handleUserSessionInit('other@example.com')", env.context);
     assert.equal(env.reads(), 0);
 });
 
 test('Firestore failure cannot fall back to a local profile', async () => {
-    const env = authSetup({ phoneNumber: '+66831158022', isAnonymous: false });
+    const env = authSetup({ uid: 'uid-phone', phoneNumber: '+66831158022', isAnonymous: false });
     vm.runInContext("handleUserSessionInit('0831158022')", env.context);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(env.reads(), 1);
@@ -79,4 +79,51 @@ test('admin phone alone does not reveal Firebase admin UI', () => {
     context.isFirebaseEnabled = false;
     context.kycState.isAdmin = false;
     assert.equal(vm.runInContext('hasAdminUiAccess()', context), true);
+});
+
+test('two Firebase login callbacks create only one profile and enter once', async () => {
+    let reads = 0;
+    let writes = 0;
+    let entries = 0;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const currentUser = { uid: 'same-uid', email: 'buyer@example.com', isAnonymous: false };
+    const context = vm.createContext({
+        isFirebaseEnabled: true, auth: { currentUser },
+        db: { collection() { return {
+            where() { return { async get() { reads++; await gate; return { empty: true }; } }; },
+            doc() { return { async set() { writes++; } }; }
+        }; } },
+        document: { getElementById: () => ({ style: {} }) },
+        enterMainApp: () => entries++, showToast() {}, console: { warn() {} }, Promise, Math
+    });
+    vm.runInContext(initCode, context);
+    const first = vm.runInContext("handleUserSessionInit('buyer@example.com')", context);
+    const second = vm.runInContext("handleUserSessionInit('buyer@example.com')", context);
+    release();
+    await Promise.all([first, second]);
+    assert.equal(reads, 1);
+    assert.equal(writes, 1);
+    assert.equal(entries, 1);
+});
+
+test('profile write failure does not enter app and allows a retry', async () => {
+    let writes = 0;
+    let entries = 0;
+    const notices = [];
+    const context = vm.createContext({
+        isFirebaseEnabled: true, auth: { currentUser: { uid: 'uid-2', email: 'seller@example.com', isAnonymous: false } },
+        db: { collection() { return {
+            where() { return { async get() { return { empty: true }; } }; },
+            doc() { return { async set() { writes++; throw Error('permission denied'); } }; }
+        }; } },
+        document: { getElementById: () => ({ style: {} }) },
+        enterMainApp: () => entries++, showToast: (...args) => notices.push(args), console: { warn() {} }, Promise, Math
+    });
+    vm.runInContext(initCode, context);
+    await vm.runInContext("handleUserSessionInit('seller@example.com')", context);
+    await vm.runInContext("handleUserSessionInit('seller@example.com')", context);
+    assert.equal(writes, 2);
+    assert.equal(entries, 0);
+    assert.match(notices.at(-1)[0], /Firestore/);
 });
