@@ -2019,6 +2019,7 @@ function applyChatComposerState(room, userId) {
     const isBanned = Date.now() < bannedUntil;
     const isCompleted = room.escrowStatus === 'released' || room.status === 'closed' || state.closedRooms.includes(room.id);
     const disabled = isBanned || isCompleted;
+    const preparingImage = chatImagePreparingKey === `${userId}:${room.id}`;
     const chatInput = document.getElementById('active-chat-input');
     const status = document.getElementById('chat-compose-status');
     const reason = isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : '';
@@ -2027,10 +2028,12 @@ function applyChatComposerState(room, userId) {
         chatInput.placeholder = reason || 'พิมพ์ข้อความเจรจา...';
         if (disabled) chatInput.value = '';
     }
-    for (const element of [document.querySelector('.chat-input-area button.btn-primary'), document.getElementById('btn-bell-notify'), document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
+    const sendButton = document.querySelector('.chat-input-area button.btn-primary');
+    if (sendButton) sendButton.disabled = disabled || preparingImage;
+    for (const element of [document.getElementById('btn-bell-notify'), document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
         if (element) element.disabled = disabled;
     }
-    if (status) status.textContent = reason;
+    if (status) status.textContent = reason || (preparingImage ? 'กำลังเตรียมรูปภาพ…' : '');
 }
 
 const chatDrafts = new Map();
@@ -2360,6 +2363,7 @@ function renderActiveChatMessagesUI() {
 }
 
 let chatImageSelectionRequest = 0;
+let chatImagePreparingKey = null;
 function handleChatImageSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -2367,9 +2371,13 @@ function handleChatImageSelect(event) {
     const roomId = state.activeRoomId;
     const userId = state.loggedInUser?.id;
     const request = ++chatImageSelectionRequest;
+    chatImagePreparingKey = `${userId}:${roomId}`;
+    const room = state.rooms.find(r => r.id === roomId);
+    if (room) applyChatComposerState(room, userId);
     
     resizeBase64ImageFromFile(file, function(resizedBase64) {
         if (request !== chatImageSelectionRequest || state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) return;
+        chatImagePreparingKey = null;
         window.pendingChatImageBase64 = resizedBase64;
         const previewBar = document.getElementById('chat-img-preview-bar');
         const previewThumb = document.getElementById('chat-img-preview-thumb');
@@ -2378,17 +2386,26 @@ function handleChatImageSelect(event) {
         if (previewThumb) previewThumb.src = resizedBase64;
         if (fileNameEl) fileNameEl.innerText = file.name || 'รูปภาพพร้อมส่ง';
         if (previewBar) previewBar.style.display = 'flex';
+        if (room) applyChatComposerState(room, userId);
+    }, function() {
+        if (request !== chatImageSelectionRequest) return;
+        chatImagePreparingKey = null;
+        showToast('อ่านรูปภาพไม่สำเร็จ กรุณาเลือกรูปใหม่', 'error');
+        if (room && state.activeRoomId === roomId) applyChatComposerState(room, userId);
     });
 }
 
 function removeChatPendingImage() {
     chatImageSelectionRequest++;
+    chatImagePreparingKey = null;
     window.pendingChatImageBase64 = null;
     const previewBar = document.getElementById('chat-img-preview-bar');
     const fileInput = document.getElementById('chat-img-file-input');
     
     if (previewBar) previewBar.style.display = 'none';
     if (fileInput) fileInput.value = '';
+    const room = state.rooms.find(r => r.id === state.activeRoomId);
+    if (room && !chatMessageSending) applyChatComposerState(room, state.loggedInUser.id);
 }
 
 function openFullImageModal(src) {
@@ -2400,6 +2417,10 @@ function openFullImageModal(src) {
 let chatMessageSending = false;
 async function sendDealMessage() {
     if (chatMessageSending) return;
+    if (chatImagePreparingKey === `${state.loggedInUser?.id}:${state.activeRoomId}`) {
+        showToast('กำลังเตรียมรูปภาพ กรุณารอสักครู่', 'info');
+        return;
+    }
     const input = document.getElementById('active-chat-input');
     const sendBtn = document.querySelector('.chat-input-area button.btn-primary');
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
@@ -3788,11 +3809,12 @@ function validateImageFile(file) {
     return true;
 }
 
-function resizeBase64ImageFromFile(file, callback) {
+function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
     const reader = new FileReader();
     reader.onload = function(e) {
         const img = new Image();
         img.onload = function() {
+            try {
             const canvas = document.createElement('canvas');
             let width = img.width;
             let height = img.height;
@@ -3814,9 +3836,12 @@ function resizeBase64ImageFromFile(file, callback) {
             ctx.drawImage(img, 0, 0, width, height);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
             callback(dataUrl);
+            } catch (err) { onError(err); }
         };
+        img.onerror = onError;
         img.src = e.target.result;
     };
+    reader.onerror = onError;
     reader.readAsDataURL(file);
 }
 

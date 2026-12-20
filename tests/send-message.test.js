@@ -18,7 +18,7 @@ function setup({ role, fail = false, deferred = false }) {
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const state = { rooms: [room], activeRoomId: room.id, closedRooms: [], loggedInUser: { id: role } };
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, window: { pendingChatImageBase64: 'image-data' },
+        state, isFirebaseEnabled: true, chatImagePreparingKey: null, window: { pendingChatImageBase64: 'image-data' },
         document: { getElementById: id => ({ 'active-chat-input': input, 'chat-compose-status': status, 'btn-chat-img-upload': image })[id], querySelector: () => send },
         localStorage: { getItem: () => null },
         db: { collection() { return { doc() { return { collection() { return { async add() { writes++; if (gate) await gate; if (fail) throw Error('offline'); } }; } }; } }; } },
@@ -56,4 +56,12 @@ test('repeated tap while sending creates one message and clears draft only after
     assert.equal(env.input.value, '');
     assert.equal(env.context.window.pendingChatImageBase64, null);
     assert.equal(env.send.disabled, false);
+});
+
+test('sending while an attachment is resizing keeps text and makes no write', async () => {
+    const env = setup({ role: 'buyer' });
+    env.context.chatImagePreparingKey = 'buyer:room-1';
+    await vm.runInContext('sendDealMessage()', env.context);
+    assert.equal(env.writes(), 0);
+    assert.equal(env.input.value, 'hello');
 });
