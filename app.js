@@ -2033,9 +2033,39 @@ function applyChatComposerState(room, userId) {
     if (status) status.textContent = reason;
 }
 
+const chatDrafts = new Map();
+let renderedChatDraftKey = null;
+function restoreChatDraftForRoom(room) {
+    const nextKey = room && state.loggedInUser ? `${state.loggedInUser.id}:${room.id}` : null;
+    if (nextKey === renderedChatDraftKey) return;
+    const input = document.getElementById('active-chat-input');
+    if (renderedChatDraftKey) {
+        chatDrafts.set(renderedChatDraftKey, {
+            text: input ? input.value : '',
+            image: window.pendingChatImageBase64 || null,
+            fileName: document.getElementById('chat-img-file-name')?.textContent || ''
+        });
+    }
+    renderedChatDraftKey = nextKey;
+    if (input) input.value = '';
+    removeChatPendingImage();
+    const draft = nextKey ? chatDrafts.get(nextKey) : null;
+    if (!draft) return;
+    if (input) input.value = draft.text;
+    if (draft.image) {
+        window.pendingChatImageBase64 = draft.image;
+        const preview = document.getElementById('chat-img-preview-bar');
+        const thumb = document.getElementById('chat-img-preview-thumb');
+        const name = document.getElementById('chat-img-file-name');
+        if (preview) preview.style.display = 'flex';
+        if (thumb) thumb.src = draft.image;
+        if (name) name.textContent = draft.fileName;
+    }
+}
+
 function renderDealChatWindow() {
-    if (!chatMessageSending && typeof removeChatPendingImage === 'function') removeChatPendingImage();
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
+    restoreChatDraftForRoom(activeRoom);
     
     const chatTitle = document.getElementById('active-room-title');
     const chatSubtitle = document.getElementById('active-room-subtitle');
@@ -2436,6 +2466,7 @@ async function sendDealMessage() {
             if (input) input.value = '';
             removeChatPendingImage();
         }
+        chatDrafts.delete(`${state.loggedInUser.id}:${activeRoom.id}`);
     } catch (err) {
         console.error('Sending message failed:', err);
         sendFailed = true;
