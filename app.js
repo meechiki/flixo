@@ -2567,7 +2567,9 @@ function simulateChatbotResponse(room, text) {
 }
 
 // Seller builds product cart card and posts to active room chat
-function sendProductProposal() {
+let proposalSending = false;
+async function sendProductProposal() {
+    if (proposalSending) return;
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
     
@@ -2596,11 +2598,6 @@ function sendProductProposal() {
     }
     
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
-    if (sendBtn) {
-        sendBtn.disabled = true;
-        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...';
-    }
-    
     const name = document.getElementById('prop-name').value;
     const price = parseFloat(document.getElementById('prop-price').value.replace(/,/g, ''));
     const type = document.getElementById('prop-type').value;
@@ -2610,7 +2607,6 @@ function sendProductProposal() {
     
     if (!name || isNaN(price) || price <= 0) {
         showToast('❌ กรุณากรอกชื่อสินค้าและราคาให้ถูกต้อง', 'error');
-        if (sendBtn) { sendBtn.disabled = false; sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท'; }
         return;
     }
     
@@ -2618,57 +2614,86 @@ function sendProductProposal() {
         name, price, type, category, desc, imageBase64
     };
     
-    if (isFirebaseEnabled) {
-        // Update Room price details
-        db.collection('rooms').doc(activeRoom.id).update({
-            escrowAmount: price
-        });
-        // Send proposal document
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            sender: state.loggedInUser.id,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            isProposal: true,
-            proposal: proposal
-        });
-        // Send system notice
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            sender: 'system',
-            text: `ผู้ขายออกสัญญาใบตกลงราคาเสนอ ฿${price.toLocaleString()} ผู้ซื้อสามารถแสกนพร้อมเพย์จ่ายเงินกักเก็บได้ทันที`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now() + 10,
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            isSystem: true
-        });
-    } else {
-        // Fallback local memory
-        activeRoom.messages.push({
-            sender: state.loggedInUser.id,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            isProposal: true,
-            proposal: proposal
-        });
-        activeRoom.escrowAmount = price;
-        activeRoom.messages.push({
-            sender: 'system',
-            text: `ผู้ขายออกข้อเสนอซื้อขายมูลค่า ฿${price.toLocaleString()} ผู้ซื้อสามารถกดเปิด QR ชำระเงิน เพื่อกักเก็บวงเงินได้ทันที`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now() + 10,
-            isSystem: true
-        });
-        updateViews();
-        window.propImageBase64 = null;
-        const previewWrap = document.getElementById('product-img-preview-wrap');
-        const placeholder = document.getElementById('upload-placeholder');
-        if (previewWrap) previewWrap.style.display = 'none';
-        if (placeholder) placeholder.style.display = 'flex';
-        const propImgFile = document.getElementById('prop-img-file');
-        if (propImgFile) propImgFile.value = '';
-        document.getElementById('prop-name').value = '';
-        document.getElementById('prop-price').value = '';
-        document.getElementById('prop-desc').value = '';
+    proposalSending = true;
+    if (sendBtn) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...';
+    }
+    try {
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            const roomRef = db.collection('rooms').doc(activeRoom.id);
+            const proposalRef = roomRef.collection('messages').doc();
+            const noticeRef = roomRef.collection('messages').doc();
+            const batch = db.batch();
+            const proposalTimestamp = Date.now();
+            batch.update(roomRef, { escrowAmount: price });
+            batch.set(proposalRef, {
+                sender: state.loggedInUser.id,
+                timestamp: getFormattedTime(),
+                clientTimestamp: proposalTimestamp,
+                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                isProposal: true,
+                proposal
+            });
+            batch.set(noticeRef, {
+                sender: 'system',
+                text: `ผู้ขายส่งใบเสนอราคา ฿${price.toLocaleString()} แล้ว ยังไม่เปิดรับชำระเงินจริง`,
+                timestamp: getFormattedTime(),
+                clientTimestamp: Date.now() + 10,
+                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                isSystem: true
+            });
+            await batch.commit();
+            if (state.activeRoomId === activeRoom.id) {
+                activeRoom.escrowAmount = price;
+                if (!state.activeRoomMessages.some(m => m.isProposal && m.clientTimestamp === proposalTimestamp)) {
+                    state.activeRoomMessages.push({ sender: state.loggedInUser.id, isProposal: true, proposal, clientTimestamp: proposalTimestamp });
+                }
+                updateProposalUI();
+            }
+        } else {
+            // Fallback local memory
+            activeRoom.messages.push({
+                sender: state.loggedInUser.id,
+                timestamp: getFormattedTime(),
+                clientTimestamp: Date.now(),
+                isProposal: true,
+                proposal: proposal
+            });
+            activeRoom.escrowAmount = price;
+            activeRoom.messages.push({
+                sender: 'system',
+                text: `[โหมดจำลอง] ผู้ขายส่งใบเสนอราคา ฿${price.toLocaleString()} แล้ว ไม่มีการชำระเงินจริง`,
+                timestamp: getFormattedTime(),
+                clientTimestamp: Date.now() + 10,
+                isSystem: true
+            });
+            updateViews();
+        }
+        showToast('ส่งใบเสนอราคาแล้ว', 'success');
+        if (state.activeRoomId === activeRoom.id) {
+            window.propImageBase64 = null;
+            const previewWrap = document.getElementById('product-img-preview-wrap');
+            const placeholder = document.getElementById('upload-placeholder');
+            if (previewWrap) previewWrap.style.display = 'none';
+            if (placeholder) placeholder.style.display = 'flex';
+            const propImgFile = document.getElementById('prop-img-file');
+            if (propImgFile) propImgFile.value = '';
+            document.getElementById('prop-name').value = '';
+            document.getElementById('prop-price').value = '';
+            document.getElementById('prop-desc').value = '';
+        }
+    } catch (err) {
+        console.error('Sending proposal failed:', err);
+        showToast('ส่งใบเสนอราคาไม่สำเร็จ ข้อมูลยังอยู่ กรุณาลองอีกครั้ง', 'error');
+    } finally {
+        proposalSending = false;
+        if (sendBtn && !hasPendingProposal) {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท';
+        }
+        if (state.activeRoomId === activeRoom.id) updateProposalUI();
     }
 }
 
@@ -3939,6 +3964,11 @@ function updateProposalUI() {
     if (!activeRoom) return;
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
     if (!sendBtn) return;
+    if (proposalSending) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...';
+        return;
+    }
     
     const activeMessages = isFirebaseEnabled ? (state.activeRoomMessages || []) : (activeRoom.messages || []);
     const hasPendingProposal = activeMessages.some(m => m.isProposal && m.proposal && !m.proposal.rejected);

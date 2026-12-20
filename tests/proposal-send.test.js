@@ -1,0 +1,80 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('let proposalSending = false;'), app.indexOf('// QR payments'));
+
+function setup({ role = 'seller', fail = false, deferred = false } = {}) {
+    const room = { id: 'room-1', sellerId: 'seller', buyerId: 'buyer', escrowStatus: 'none', escrowAmount: 0 };
+    const state = { loggedInUser: { id: role, kycStatus: 'verified' }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
+    const fields = new Map();
+    const el = id => {
+        if (!fields.has(id)) fields.set(id, { value: ({ 'prop-name': 'สินค้า', 'prop-price': '500', 'prop-type': 'physical', 'prop-category': 'other', 'prop-desc': 'รายละเอียด' })[id] || '', style: {} });
+        return fields.get(id);
+    };
+    const button = { disabled: false, innerHTML: 'ส่งข้อเสนอ' };
+    const notices = [];
+    const calls = { update: 0, set: 0, commit: 0 };
+    let release;
+    const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true, db: {
+            collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
+            batch() { return {
+                update() { calls.update++; }, set() { calls.set++; },
+                async commit() { calls.commit++; if (gate) await gate; if (fail) throw Error('offline'); }
+            }; }
+        },
+        document: { getElementById: el, querySelector: () => button }, window: { propImageBase64: 'data:image/jpeg;base64,aGVsbG8=' },
+        hasAdminUiAccess: () => false, showToast: (...args) => notices.push(args),
+        firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
+        getFormattedTime: () => 'now', updateProposalUI() {}, alert() {}, openKycModal() {}, console: { error() {} }, Date, Math
+    });
+    vm.runInContext(code, context);
+    return { context, state, room, button, notices, calls, el, release };
+}
+
+test('seller proposal commits room amount and both messages atomically before clearing form', async () => {
+    const env = setup({ deferred: true });
+    const sending = vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.button.disabled, true);
+    assert.equal(env.el('prop-name').value, 'สินค้า');
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 1);
+    env.release();
+    await sending;
+    assert.equal(env.calls.update, 1);
+    assert.equal(env.calls.set, 2);
+    assert.equal(env.el('prop-name').value, '');
+    assert.equal(env.room.escrowAmount, 500);
+});
+
+test('Firestore failure retains seller form and image for retry', async () => {
+    const env = setup({ fail: true });
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.el('prop-name').value, 'สินค้า');
+    assert.equal(env.el('prop-price').value, '500');
+    assert.ok(env.context.window.propImageBase64);
+    assert.equal(env.room.escrowAmount, 0);
+    assert.equal(env.button.disabled, false);
+    assert.match(env.notices.at(-1)[0], /ลองอีกครั้ง/);
+});
+
+test('buyer cannot send a seller proposal', async () => {
+    const env = setup({ role: 'buyer' });
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.match(env.notices[0][0], /เฉพาะผู้ขาย/);
+});
+
+test('finishing an earlier room send does not clear the current room form', async () => {
+    const env = setup({ deferred: true });
+    const sending = vm.runInContext('sendProductProposal()', env.context);
+    env.state.activeRoomId = 'room-2';
+    env.el('prop-name').value = 'ร่างห้องใหม่';
+    env.release();
+    await sending;
+    assert.equal(env.el('prop-name').value, 'ร่างห้องใหม่');
+});
