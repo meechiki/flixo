@@ -2034,7 +2034,7 @@ function applyChatComposerState(room, userId) {
 }
 
 function renderDealChatWindow() {
-    if (typeof removeChatPendingImage === 'function') removeChatPendingImage();
+    if (!chatMessageSending && typeof removeChatPendingImage === 'function') removeChatPendingImage();
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     
     const chatTitle = document.getElementById('active-room-title');
@@ -2364,7 +2364,9 @@ function openFullImageModal(src) {
     openModal('modal-image-viewer');
 }
 
+let chatMessageSending = false;
 async function sendDealMessage() {
+    if (chatMessageSending) return;
     const input = document.getElementById('active-chat-input');
     const sendBtn = document.querySelector('.chat-input-area button.btn-primary');
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
@@ -2392,59 +2394,58 @@ async function sendDealMessage() {
         return;
     }
 
-    // UI Loading state
+    // Keep the draft and attachment until Firestore confirms the write.
+    chatMessageSending = true;
     const originalBtnHtml = sendBtn ? sendBtn.innerHTML : '';
+    const status = document.getElementById('chat-compose-status');
+    const imageButton = document.getElementById('btn-chat-img-upload');
+    if (status) status.textContent = 'กำลังส่งข้อความ…';
     if (input) input.disabled = true;
+    if (imageButton) imageButton.disabled = true;
     if (sendBtn) {
         sendBtn.disabled = true;
         sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
     }
+    let sendFailed = false;
     
-    if (text) {
-        const isClean = await checkMessageFilter(text);
-        if (!isClean) {
-            if (input) input.disabled = false;
-            if (sendBtn) {
-                sendBtn.disabled = false;
-                sendBtn.innerHTML = originalBtnHtml;
-            }
+    try {
+        if (text && !(await checkMessageFilter(text))) {
             handleChatWarning(activeRoom.id);
             return;
         }
-    }
-    
-    if (input) {
-        input.disabled = false;
-        input.value = '';
-    }
-    if (sendBtn) {
-        sendBtn.disabled = false;
-        sendBtn.innerHTML = originalBtnHtml;
-    }
-    
-    const newMsg = {
+        const newMsg = {
         sender: state.loggedInUser.id,
         text: text,
         imageBase64: pendingImage,
         timestamp: getFormattedTime(),
         clientTimestamp: Date.now() // Sort key client-side
-    };
-    
-    removeChatPendingImage();
-    
-    if (isFirebaseEnabled) {
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            ...newMsg,
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp()
-        });
-    } else {
-        activeRoom.messages.push(newMsg);
-        state.activeRoomMessages = activeRoom.messages;
-        renderActiveChatMessagesUI();
-        
-        setTimeout(() => {
-            handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ');
-        }, 1500);
+        };
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            await db.collection('rooms').doc(activeRoom.id).collection('messages').add({
+                ...newMsg,
+                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp()
+            });
+        } else {
+            activeRoom.messages.push(newMsg);
+            state.activeRoomMessages = activeRoom.messages;
+            renderActiveChatMessagesUI();
+            setTimeout(() => handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ'), 1500);
+        }
+        if (state.activeRoomId === activeRoom.id) {
+            if (input) input.value = '';
+            removeChatPendingImage();
+        }
+    } catch (err) {
+        console.error('Sending message failed:', err);
+        sendFailed = true;
+    } finally {
+        chatMessageSending = false;
+        if (sendBtn) sendBtn.innerHTML = originalBtnHtml;
+        if (state.activeRoomId === activeRoom.id) {
+            applyChatComposerState(activeRoom, state.loggedInUser.id);
+            if (sendFailed && status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';
+        }
     }
 }
 

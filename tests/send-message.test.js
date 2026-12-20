@@ -1,0 +1,59 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('let chatMessageSending = false;'), app.indexOf('function handleAutoResponseSimulation('));
+
+function setup({ role, fail = false, deferred = false }) {
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', messages: [] };
+    const input = { value: 'hello', disabled: false };
+    const send = { innerHTML: 'send', disabled: false };
+    const image = { disabled: false };
+    const status = { textContent: '' };
+    const notices = [];
+    let writes = 0;
+    let release;
+    const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    const state = { rooms: [room], activeRoomId: room.id, closedRooms: [], loggedInUser: { id: role } };
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true, window: { pendingChatImageBase64: 'image-data' },
+        document: { getElementById: id => ({ 'active-chat-input': input, 'chat-compose-status': status, 'btn-chat-img-upload': image })[id], querySelector: () => send },
+        localStorage: { getItem: () => null },
+        db: { collection() { return { doc() { return { collection() { return { async add() { writes++; if (gate) await gate; if (fail) throw Error('offline'); } }; } }; } }; } },
+        firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
+        checkMessageFilter: async () => true, applyChatComposerState: () => { input.disabled = false; send.disabled = false; image.disabled = false; status.textContent = ''; },
+        removeChatPendingImage: () => { context.window.pendingChatImageBase64 = null; },
+        getFormattedTime: () => 'now', showToast: (...args) => notices.push(args), console: { error() {} }, Date
+    });
+    vm.runInContext(code, context);
+    return { context, input, send, image, status, room, writes: () => writes, release };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: failed Firestore write preserves text and image for retry`, async () => {
+        const env = setup({ role, fail: true });
+        await vm.runInContext('sendDealMessage()', env.context);
+        assert.equal(env.input.value, 'hello');
+        assert.equal(env.context.window.pendingChatImageBase64, 'image-data');
+        assert.match(env.status.textContent, /ส่งไม่สำเร็จ/);
+        assert.equal(env.send.disabled, false);
+        assert.equal(env.writes(), 1);
+    });
+}
+
+test('repeated tap while sending creates one message and clears draft only after success', async () => {
+    const env = setup({ role: 'buyer', deferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(env.input.value, 'hello');
+    assert.equal(env.send.disabled, true);
+    await vm.runInContext('sendDealMessage()', env.context);
+    assert.equal(env.writes(), 1);
+    env.release();
+    await sending;
+    assert.equal(env.input.value, '');
+    assert.equal(env.context.window.pendingChatImageBase64, null);
+    assert.equal(env.send.disabled, false);
+});
