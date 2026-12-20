@@ -239,9 +239,10 @@
                         <div class="deal-search-box" style="margin-top: 24px;">
                             <div class="search-input-wrapper" style="border-radius: 100px; padding-left: 20px;">
                                 <i class="fa-solid fa-magnifying-glass search-icon" style="font-size: 16px;"></i>
-                                <input type="text" id="search-user-id" placeholder="ค้นหา ID เช่น 123-456" maxlength="7" onkeypress="handleSearchKeypress(event)" style="font-size: 15px;">
+                                <input type="text" id="search-user-id" placeholder="ID 123-456 หรือเบอร์ 10 หลัก" maxlength="10" inputmode="numeric" autocomplete="off" aria-describedby="search-user-status" onkeypress="handleSearchKeypress(event)" style="font-size: 15px;">
                                 <button class="btn-primary" onclick="searchUser()" style="border-radius: 100px; padding: 10px 24px;" id="txt-dash-search-btn">ค้นหา</button>
                             </div>
+                            <p id="search-user-status" role="status" aria-live="polite" class="search-user-status"></p>
                         </div>
                         <!-- Quick Start Guide -->
                         <div class="instruction-list" style="background: rgba(56, 189, 248, 0.04); border: 1px solid var(--border); padding: 16px; border-radius: 12px; margin-top: 20px;">

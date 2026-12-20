@@ -1303,10 +1303,23 @@ function handleSearchKeypress(event) {
     }
 }
 
+let searchUserRequest = 0;
+function setSearchUserStatus(message, error = false) {
+    const status = document.getElementById('search-user-status');
+    if (status) {
+        status.textContent = message;
+        status.dataset.error = String(error);
+    }
+}
+
 async function searchUser() {
     const rawInput = document.getElementById('search-user-id').value.trim();
-    if (!rawInput) {
-        showToast('❌ กรุณากรอก ID คู่ค้า หรือเบอร์โทรศัพท์', 'error');
+    const request = ++searchUserRequest;
+    const sessionUser = state.loggedInUser;
+    state.searchResult = null;
+    document.getElementById('search-result-card').style.display = 'none';
+    if (!/^\d{3}-?\d{3}$/.test(rawInput) && !/^\d{10}$/.test(rawInput)) {
+        setSearchUserStatus('กรอก ID 6 หลัก (เช่น 123-456) หรือเบอร์โทรศัพท์ 10 หลัก', true);
         return;
     }
     
@@ -1317,12 +1330,13 @@ async function searchUser() {
         formattedId = `${digitsOnly.slice(0, 3)}-${digitsOnly.slice(3)}`;
     }
     
-    if (formattedId === state.loggedInUser.id || rawInput === state.loggedInUser.id || (state.loggedInUser.phone && rawInput === state.loggedInUser.phone)) {
-        showToast('❌ ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', 'error');
+    if (formattedId === sessionUser?.id || rawInput === sessionUser?.id || (sessionUser?.phone && rawInput === sessionUser.phone)) {
+        setSearchUserStatus('ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', true);
         return;
     }
 
     const btnSearch = document.querySelector('.search-input-wrapper button');
+    setSearchUserStatus('กำลังค้นหาคู่ค้า…');
     if (btnSearch) {
         btnSearch.disabled = true;
         btnSearch.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ค้นหา...';
@@ -1331,6 +1345,7 @@ async function searchUser() {
     try {
         let foundUser = null;
 
+        if (isFirebaseEnabled && !db) throw new Error('Firestore unavailable');
         if (isFirebaseEnabled && db) {
             // 1. Check doc ID directly
             let docSnap = await db.collection('users').doc(formattedId).get();
@@ -1360,43 +1375,29 @@ async function searchUser() {
                 }
             }
 
-            // 4. Query by 'email' field
-            if (!foundUser) {
-                let qSnap = await db.collection('users').where('email', '==', rawInput).get();
-                if (qSnap && !qSnap.empty) {
-                    foundUser = qSnap.docs[0].data();
-                }
-            }
         }
 
-        // Check local MOCK_USERS if needed
-        if (!foundUser && typeof MOCK_USERS !== 'undefined' && MOCK_USERS.length > 0) {
+        // Local-only prototype accounts are never presented as real Firebase users.
+        if (!isFirebaseEnabled && !foundUser && typeof MOCK_USERS !== 'undefined' && MOCK_USERS.length > 0) {
             foundUser = MOCK_USERS.find(u => u.id === formattedId || u.id === rawInput || u.phone === rawInput);
         }
 
-        // Fallback: If formattedId matches valid ID pattern or phone digits, create partner profile dynamically
-        if (!foundUser && (digitsOnly.length === 6 || rawInput.includes('-') || digitsOnly.length === 10)) {
-            const partnerId = formattedId.length === 7 ? formattedId : (digitsOnly.length === 6 ? `${digitsOnly.slice(0,3)}-${digitsOnly.slice(3)}` : `ID-${digitsOnly.slice(-6)}`);
-            foundUser = {
-                id: partnerId,
-                name: digitsOnly.length === 10 ? `คู่ค้าเบอร์ ${formatPhoneNumber(digitsOnly)}` : `สมาชิกคู่ค้า ID ${partnerId}`,
-                phone: digitsOnly.length === 10 ? digitsOnly : '0800000000',
-                kycStatus: 'verified',
-                avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`
-            };
+        if (request !== searchUserRequest || state.loggedInUser !== sessionUser) return;
+        if (foundUser && foundUser.id === sessionUser?.id) {
+            setSearchUserStatus('ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', true);
+            return;
         }
-
         if (foundUser) {
             showSearchResult(foundUser);
-            showToast('✅ ค้นพบข้อมูลสมาชิกคู่ค้าแล้ว', 'success');
+            setSearchUserStatus(`พบคู่ค้า ${foundUser.name || foundUser.id} เลือกบทบาทของคุณด้านล่าง`);
         } else {
-            showToast('❌ ไม่พบสมาชิก ID นี้ในระบบ กรุณาตรวจสอบรหัสอีกครั้ง', 'error');
+            setSearchUserStatus('ไม่พบคู่ค้าในระบบ กรุณาตรวจสอบ ID หรือเบอร์โทรศัพท์', true);
         }
     } catch (err) {
         console.error("Search error:", err);
-        showToast('❌ เกิดข้อผิดพลาดในการค้นหา', 'error');
+        if (request === searchUserRequest && state.loggedInUser === sessionUser) setSearchUserStatus('ค้นหาไม่สำเร็จ กรุณาลองอีกครั้ง', true);
     } finally {
-        if (btnSearch) {
+        if (btnSearch && request === searchUserRequest) {
             btnSearch.disabled = false;
             btnSearch.innerHTML = 'ค้นหา';
         }
@@ -1408,7 +1409,7 @@ function showSearchResult(user) {
     
     document.getElementById('result-user-avatar').src = user.avatar;
     document.getElementById('result-user-name').innerText = user.name;
-    document.getElementById('result-user-id-text').innerText = `ID: ${user.id} (${formatPhoneNumber(user.phone)})`;
+    document.getElementById('result-user-id-text').innerText = `ID: ${user.id}${user.phone ? ` (${formatPhoneNumber(user.phone)})` : ''}`;
     
     const kycBadge = document.getElementById('result-user-kyc');
     if (user.kycStatus === 'verified') {
