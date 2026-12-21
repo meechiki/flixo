@@ -61,7 +61,7 @@ async function refreshKycStatus() {
     }
     const adminTab = document.getElementById('tab-admin');
     if (!kycState.isAdmin && typeof listenToAdminDisputes === 'function') listenToAdminDisputes(false);
-    if (wasAdmin && !kycState.isAdmin && state.loggedInUser && typeof initRealtimeListeners === 'function') initRealtimeListeners();
+    if (wasAdmin !== kycState.isAdmin && state.loggedInUser && typeof initRealtimeListeners === 'function') initRealtimeListeners();
     if (adminTab) adminTab.style.display = kycState.isAdmin ? 'flex' : 'none';
     if (!kycState.isAdmin && state.activeTab === 'admin') changeAppTab('dashboard');
     if (state.loggedInUser) renderProfileKyc();

@@ -6,11 +6,11 @@ const vm = require('node:vm');
 const kyc = fs.readFileSync('kyc.js', 'utf8');
 const code = kyc.slice(kyc.indexOf('async function refreshKycStatus()'), kyc.indexOf('function applyRealKycStatus()'));
 
-function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin' } = {}) {
+function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin', initialAdmin = true } = {}) {
     const adminTab = { style: { display: 'flex' } };
     const modal = { style: { display: 'none' } };
     const calls = { tabs: [], queue: 0, profile: 0, disputesClosed: 0, roomsReloaded: 0 };
-    const kycState = { generation: 0, status: 'approved', isAdmin: true, serviceChecked: true };
+    const kycState = { generation: 0, status: 'approved', isAdmin: initialAdmin, serviceChecked: true };
     const state = { loggedInUser: { id: 'user-1' }, activeTab };
     const context = vm.createContext({
         kycState, state,
@@ -54,4 +54,15 @@ test('verified admin claim keeps access and refreshes queue', async () => {
     assert.equal(env.adminTab.style.display, 'flex');
     assert.equal(env.calls.queue, 1);
     assert.equal(env.calls.tabs.length, 0);
+    assert.equal(env.calls.roomsReloaded, 0);
+});
+
+test('newly granted admin claim reloads admin-scoped room and dispute listeners once', async () => {
+    const env = setup({ initialAdmin: false, claim: true, activeTab: 'dashboard' });
+    await vm.runInContext('refreshKycStatus()', env.context);
+    assert.equal(env.kycState.isAdmin, true);
+    assert.equal(env.calls.roomsReloaded, 1);
+    assert.equal(env.calls.queue, 1);
+    await vm.runInContext('refreshKycStatus()', env.context);
+    assert.equal(env.calls.roomsReloaded, 1);
 });
