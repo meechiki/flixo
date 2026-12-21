@@ -7,12 +7,12 @@ const app = fs.readFileSync('app.js', 'utf8');
 const helpers = app.slice(app.indexOf('function escapeHtml('), app.indexOf('// Paste your Firebase Credentials'));
 const render = app.slice(app.indexOf('function renderActiveChatMessagesUI()'), app.indexOf('let chatImageSelectionRequest = 0;'));
 
-function setup(role, message) {
+function setup(role, message, loadState = 'ready') {
     const output = { innerHTML: '', scrollHeight: 0, scrollTop: 0 };
     const state = { loggedInUser: { id: role }, activeRoomId: 'room-1', rooms: [{ id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none' }], activeRoomMessages: [message] };
     const context = vm.createContext({
         state, document: { getElementById: () => output }, MOCK_PHOTOS: { product: {} },
-        isFirebaseEnabled: true, proposalRejectingKey: null, updateProposalUI() {}, Number, encodeURIComponent, JSON
+        isFirebaseEnabled: true, proposalRejectingKey: null, chatMessagesLoadState: loadState, updateProposalUI() {}, Number, encodeURIComponent, JSON
     });
     vm.runInContext(helpers + render, context);
     vm.runInContext('renderActiveChatMessagesUI()', context);
@@ -39,4 +39,12 @@ test('proposal apostrophe cannot escape its detail button handler', () => {
     assert.match(html, /Bob&#39;s item/);
     assert.match(html, /Bob%27s%20item/);
     assert.doesNotMatch(html, /Bob's item/);
+});
+
+test('loading and failed chat states explain what happened and offer retry', () => {
+    assert.match(setup('buyer', { text: 'old private message' }, 'loading'), /กำลังโหลดข้อความ/);
+    const failed = setup('seller', { text: 'old private message' }, 'error');
+    assert.match(failed, /โหลดข้อความไม่สำเร็จ/);
+    assert.match(failed, /retryActiveChatMessages/);
+    assert.doesNotMatch(failed, /old private message/);
 });

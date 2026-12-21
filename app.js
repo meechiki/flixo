@@ -1239,13 +1239,20 @@ function cleanupOldDisputes(disputes) {
 }
 
 // Setup real-time listener for current chat room messages (using clientTimestamp to prevent local null timestamp bugs)
+let chatMessageListenerRequest = 0;
+let chatMessagesLoadState = 'ready';
+function retryActiveChatMessages() {
+    if (state.activeRoomId) listenToActiveChatMessages(state.activeRoomId);
+}
 function listenToActiveChatMessages(roomId) {
+    const request = ++chatMessageListenerRequest;
     if (activeUnsubscribers.messages) {
         activeUnsubscribers.messages();
         activeUnsubscribers.messages = null;
     }
     
     if (!isFirebaseEnabled) {
+        chatMessagesLoadState = 'ready';
         const room = state.rooms.find(r => r.id === roomId);
         state.activeRoomMessages = room ? room.messages : [];
         // Always render the full chat window (so input area / disabled state is up-to-date)
@@ -1255,16 +1262,32 @@ function listenToActiveChatMessages(roomId) {
     }
     
     // Firebase path: render window frame first so input area appears
+    state.activeRoomMessages = [];
+    chatMessagesLoadState = 'loading';
     renderDealChatWindow();
+    renderActiveChatMessagesUI();
     
+    if (!db) {
+        chatMessagesLoadState = 'error';
+        renderActiveChatMessagesUI();
+        return;
+    }
     activeUnsubscribers.messages = db.collection('rooms').doc(roomId)
         .collection('messages').orderBy('clientTimestamp')
         .onSnapshot(snapshot => {
+            if (request !== chatMessageListenerRequest || state.activeRoomId !== roomId) return;
             let msgs = [];
             snapshot.forEach(doc => {
                 msgs.push({ ...doc.data(), id: doc.id });
             });
             state.activeRoomMessages = msgs;
+            chatMessagesLoadState = 'ready';
+            renderActiveChatMessagesUI();
+        }, err => {
+            if (request !== chatMessageListenerRequest || state.activeRoomId !== roomId) return;
+            console.error('Loading chat messages failed:', err);
+            state.activeRoomMessages = [];
+            chatMessagesLoadState = 'error';
             renderActiveChatMessagesUI();
         });
 }
@@ -2103,7 +2126,7 @@ function renderDealChatWindow() {
                     ${isEn ? 'Select a Deal to Start Chatting' : 'เลือกดีลเพื่อเริ่มต้นเจรจาซื้อขาย'}
                 </h3>
                 <p style="font-size: 13.5px; color: var(--text-muted); max-width: 400px; line-height: 1.6; margin: 0;">
-                    ${isEn ? 'Click on a deal from the left menu to view proposals, send items, and negotiate safely with FLIXO Escrow.' : 'คลิกเลือกรายการดีลจากเมนูด้านซ้าย เพื่อดูรายละเอียดข้อเสนอ และสนทนาเจรจาผ่านระบบตัวกลาง FLIXO Escrow ปลอดภัย 100%'}
+                    ${isEn ? 'Select a deal to view proposals and messages. Real payments are not available.' : 'เลือกดีลจากเมนูเพื่อดูข้อเสนอและข้อความ ยังไม่เปิดชำระเงินจริง'}
                 </p>
             </div>
         `;
@@ -2252,6 +2275,14 @@ function renderActiveChatMessagesUI() {
     
     const isBuyer = activeRoom.buyerId === state.loggedInUser.id;
     const chatMessages = document.getElementById('active-chat-messages');
+    if (chatMessagesLoadState === 'loading') {
+        chatMessages.innerHTML = '<div class="empty-state" role="status">กำลังโหลดข้อความ…</div>';
+        return;
+    }
+    if (chatMessagesLoadState === 'error') {
+        chatMessages.innerHTML = '<div class="empty-state" role="alert">โหลดข้อความไม่สำเร็จ <button type="button" class="btn-secondary btn-sm" onclick="retryActiveChatMessages()">ลองใหม่</button></div>';
+        return;
+    }
     
     let messagesHtml = '';
     state.activeRoomMessages.forEach(msg => {
