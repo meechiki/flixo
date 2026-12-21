@@ -2041,6 +2041,7 @@ function restoreChatDraftForRoom(room) {
     const nextKey = room && state.loggedInUser ? `${state.loggedInUser.id}:${room.id}` : null;
     if (nextKey === renderedChatDraftKey) return;
     if (renderedChatDraftKey !== null && typeof removeProductImage === 'function') removeProductImage();
+    if (typeof clearShipEvidence === 'function') clearShipEvidence();
     const input = document.getElementById('active-chat-input');
     if (renderedChatDraftKey) {
         chatDrafts.set(renderedChatDraftKey, {
@@ -3764,51 +3765,100 @@ function updateBankInfoDisplay() {
 
 // Spec 1.3.1.9: seller must attach a real photo of the item's condition
 // before shipping; stored as dispute evidence.
+let shipEvidenceRequest = 0;
+let sellerShipEvidenceKey = null;
+let trackingSubmitting = false;
+function clearShipEvidence() {
+    shipEvidenceRequest++;
+    sellerShipEvidenceBase64 = null;
+    sellerShipEvidenceKey = null;
+    const input = document.getElementById('ship-evidence-file-input');
+    const wrap = document.getElementById('ship-evidence-preview-wrap');
+    const label = document.getElementById('ship-evidence-btn-label');
+    if (input) input.value = '';
+    if (wrap) wrap.style.display = 'none';
+    if (label) label.textContent = 'แนบภาพสภาพสินค้า';
+}
 function handleShipEvidenceSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
     if (!validateImageFile(file)) return;
-
+    const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
+    const request = ++shipEvidenceRequest;
+    sellerShipEvidenceBase64 = null;
+    sellerShipEvidenceKey = null;
+    const label = document.getElementById('ship-evidence-btn-label');
+    if (label) label.textContent = 'กำลังเตรียมภาพ…';
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== shipEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         sellerShipEvidenceBase64 = resizedBase64;
+        sellerShipEvidenceKey = key;
         const wrap = document.getElementById('ship-evidence-preview-wrap');
         const img = document.getElementById('ship-evidence-preview-img');
-        const label = document.getElementById('ship-evidence-btn-label');
         if (img) img.src = resizedBase64;
         if (wrap) wrap.style.display = 'block';
         if (label) label.textContent = 'เปลี่ยนภาพสภาพสินค้า';
+    }, function() {
+        if (request !== shipEvidenceRequest) return;
+        if (label) label.textContent = 'แนบภาพสภาพสินค้า';
+        showToast('อ่านภาพไม่สำเร็จ กรุณาเลือกใหม่', 'error');
     });
 }
 
-function submitTrackingNumber() {
+async function submitTrackingNumber() {
+    if (trackingSubmitting) return;
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
+    const userId = state.loggedInUser?.id;
+    if (activeRoom.sellerId !== userId || activeRoom.escrowStatus !== 'held' || activeRoom.trackingNumber) {
+        showToast('ดีลนี้ไม่เปิดให้แจ้งจัดส่ง', 'warning');
+        return;
+    }
     const carrier = document.getElementById('tracking-carrier').value;
     const number = document.getElementById('tracking-number').value.trim();
     if (!number) { showToast('❌ กรุณากรอกเลขพัสดุ', 'error'); return; }
-    if (!sellerShipEvidenceBase64) { showToast('📸 กรุณาแนบภาพสภาพสินค้าก่อนจัดส่งก่อนส่งข้อมูลพัสดุ', 'error'); return; }
+    if (!sellerShipEvidenceBase64 || sellerShipEvidenceKey !== `${userId}:${activeRoom.id}`) { showToast('📸 กรุณาแนบภาพสภาพสินค้าของดีลนี้ก่อนแจ้งจัดส่ง', 'error'); return; }
     const carrierLabels = { flash:'Flash Express', jt:'J&T Express', thpost:'ไปรษณีย์ไทย', kerry:'Kerry Express', dhl:'DHL', scg:'SCG Express', digital:'ส่งมอบดิจิทัล' };
     const carrierName = carrierLabels[carrier] || carrier;
     const trackMsg = { sender: 'system', text: `📦 ผู้ขายแจ้งจัดส่งพัสดุแล้ว | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
     // Post the seller's condition-before-shipping photo as a regular chat message
     // (sender = seller) so it renders inline and is retrievable as dispute evidence.
     const evidenceMsg = { sender: state.loggedInUser.id, text: '📸 ภาพสภาพสินค้าก่อนจัดส่ง', image: sellerShipEvidenceBase64, timestamp: getFormattedTime(), clientTimestamp: Date.now() + 1 };
-    activeRoom.trackingNumber = number;
-    activeRoom.trackingCarrier = carrier;
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({ ...trackMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({ ...evidenceMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-        db.collection('rooms').doc(activeRoom.id).update({ trackingNumber: number, trackingCarrier: carrier, trackingSubmittedAt: Date.now(), shipEvidenceImg: sellerShipEvidenceBase64 });
-    } else {
-        activeRoom.messages.push(trackMsg, evidenceMsg);
-        activeRoom.shipEvidenceImg = sellerShipEvidenceBase64;
-        state.activeRoomMessages = activeRoom.messages;
-        renderActiveChatMessagesUI();
+    const button = document.getElementById('btn-submit-tracking');
+    const originalLabel = button?.innerHTML;
+    trackingSubmitting = true;
+    if (button) { button.disabled = true; button.innerHTML = 'กำลังบันทึก…'; }
+    try {
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            const roomRef = db.collection('rooms').doc(activeRoom.id);
+            const messages = roomRef.collection('messages');
+            const batch = db.batch();
+            batch.set(messages.doc(), { ...trackMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
+            batch.set(messages.doc(), { ...evidenceMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
+            batch.update(roomRef, { trackingNumber: number, trackingCarrier: carrier, trackingSubmittedAt: Date.now(), shipEvidenceImg: sellerShipEvidenceBase64 });
+            await batch.commit();
+        } else {
+            activeRoom.messages.push(trackMsg, evidenceMsg);
+            state.activeRoomMessages = activeRoom.messages;
+            renderActiveChatMessagesUI();
+        }
+        activeRoom.trackingNumber = number;
+        activeRoom.trackingCarrier = carrier;
+        activeRoom.shipEvidenceImg = evidenceMsg.image;
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser?.id === userId) {
+            clearShipEvidence();
+            const tf = document.getElementById('seller-tracking-form');
+            if (tf) tf.style.display = 'none';
+        }
+        showToast('📦 แจ้งเลขพัสดุและภาพสภาพสินค้าเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+        console.error('Submitting tracking failed:', err);
+        showToast('บันทึกเลขพัสดุไม่สำเร็จ ข้อมูลยังอยู่ กรุณาลองอีกครั้ง', 'error');
+    } finally {
+        trackingSubmitting = false;
+        if (button) { button.disabled = false; button.innerHTML = originalLabel; }
     }
-    sellerShipEvidenceBase64 = null;
-    const tf = document.getElementById('seller-tracking-form');
-    if (tf) tf.style.display = 'none';
-    showToast('📦 แจ้งเลขพัสดุและภาพสภาพสินค้าเรียบร้อยแล้ว', 'success');
 }
 
 function toggleArchiveDispute(disputeId) {
