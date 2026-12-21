@@ -73,3 +73,32 @@ test('existing room is reused instead of creating another', async () => {
     assert.equal(env.state.activeRoomId, 'old-room');
     assert.equal(env.calls.adds.length, 0);
 });
+
+test('account switch while checking existing rooms cancels creation', async () => {
+    const env = setup({ deferred: true });
+    const opening = vm.runInContext("initiateDeal('buyer')", env.context);
+    env.state.loggedInUser = { id: 'other', name: 'Other', kycStatus: 'verified' };
+    env.release();
+    await opening;
+    assert.equal(env.calls.adds.length, 0);
+    assert.equal(env.state.activeRoomId, null);
+    assert.deepEqual(env.calls.tabs, []);
+});
+
+test('new partner selection while checking rooms cancels old deal', async () => {
+    const env = setup({ deferred: true });
+    const opening = vm.runInContext("initiateDeal('seller')", env.context);
+    env.state.searchResult = { id: 'new-partner', name: 'New partner' };
+    env.release();
+    await opening;
+    assert.equal(env.calls.adds.length, 0);
+    assert.equal(env.state.activeRoomId, null);
+});
+
+test('signed-out user gets a login message instead of a broken deal button', async () => {
+    const env = setup();
+    env.state.loggedInUser = null;
+    await vm.runInContext("initiateDeal('buyer')", env.context);
+    assert.equal(env.calls.adds.length, 0);
+    assert.match(env.calls.status.at(-1)[0], /เข้าสู่ระบบ/);
+});

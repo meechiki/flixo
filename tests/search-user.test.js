@@ -48,7 +48,14 @@ test('10 digit phone search reaches an existing partner', async () => {
     await search(env, '0822222222');
     assert.equal(env.context.state.searchResult, partner);
     assert.equal(env.el('search-result-card').style.display, 'block');
-    assert.match(env.el('result-user-kyc').innerHTML, /ยังไม่ยืนยัน/);
+    assert.match(env.el('result-user-kyc').innerHTML, /ยังตรวจ KYC คู่ค้าจากเซิร์ฟเวอร์ไม่ได้/);
+});
+
+test('legacy verified field is not presented as real partner KYC', async () => {
+    const env = setup({ user: { id: '222-222', name: 'Partner', phone: '0822222222', kycStatus: 'verified', avatar: '' } });
+    await search(env, '222-222');
+    assert.doesNotMatch(env.el('result-user-kyc').innerHTML, /ยืนยัน e-KYC แล้ว/);
+    assert.match(env.el('result-user-kyc').innerHTML, /ยังตรวจ KYC คู่ค้าจากเซิร์ฟเวอร์ไม่ได้/);
 });
 
 test('backend failure clears stale result and reports retry', async () => {

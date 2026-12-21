@@ -1393,12 +1393,12 @@ function showSearchResult(user) {
     document.getElementById('result-user-id-text').innerText = `ID: ${user.id}${user.phone ? ` (${formatPhoneNumber(user.phone)})` : ''}`;
     
     const kycBadge = document.getElementById('result-user-kyc');
-    if (user.kycStatus === 'verified') {
+    if (!isFirebaseEnabled && user.kycStatus === 'verified') {
         kycBadge.className = 'badge badge-outline status-green';
-        kycBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> ยืนยัน e-KYC แล้ว';
+        kycBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> ยืนยันจำลอง';
     } else {
         kycBadge.className = 'badge badge-outline status-red';
-        kycBadge.innerHTML = '<i class="fa-solid fa-circle-xmark"></i> ยังไม่ยืนยัน e-KYC';
+        kycBadge.innerHTML = isFirebaseEnabled ? '<i class="fa-solid fa-circle-info"></i> ยังตรวจ KYC คู่ค้าจากเซิร์ฟเวอร์ไม่ได้' : '<i class="fa-solid fa-circle-xmark"></i> ยังไม่ยืนยันจำลอง';
     }
     
     document.getElementById('search-result-card').style.display = 'block';
@@ -1410,6 +1410,11 @@ let dealCreationPending = false;
 async function initiateDeal(role) {
     const partner = state.searchResult;
     if (!partner || dealCreationPending || !['buyer', 'seller'].includes(role)) return;
+    const initiator = state.loggedInUser;
+    if (!initiator) {
+        setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
+        return;
+    }
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
     const isAdmin = hasAdminUiAccess();
@@ -1435,7 +1440,8 @@ async function initiateDeal(role) {
         try {
             if (!db) throw new Error('Firestore unavailable');
             const querySnapshot = await db.collection('rooms')
-                .where('ids', 'array-contains', state.loggedInUser.id).get();
+                .where('ids', 'array-contains', initiator.id).get();
+            if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
                 let existingRoom = null;
                 querySnapshot.forEach(doc => {
                     const data = doc.data();
@@ -1463,13 +1469,14 @@ async function initiateDeal(role) {
                 };
                 
                 const docRef = await db.collection('rooms').add(newDoc);
+                if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
                 state.activeRoomId = docRef.id;
                 roomOpened = true;
                 changeAppTab('deals');
                 // A failed welcome message must not hide a successfully created room.
                 docRef.collection('messages').add({
                             sender: 'system',
-                            text: `ห้องแชทซื้อขายคุ้มครองโดย FLIXO`,
+                            text: 'ห้องเจรจา FLIXO ยังไม่เปิดชำระหรือกักเงินจริง',
                             timestamp: getFormattedTime(),
                             clientTimestamp: Date.now(),
                             serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
@@ -1511,7 +1518,7 @@ async function initiateDeal(role) {
             dispute: null,
             activeRole: role,
             messages: [
-                { sender: 'system', text: `ห้องแชทซื้อขายคุ้มครองโดย FLIXO`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true }
+                { sender: 'system', text: 'ห้องเจรจา FLIXO โหมดจำลอง ไม่มีการชำระหรือกักเงินจริง', timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true }
             ]
         };
         state.rooms.push(newRoom);
