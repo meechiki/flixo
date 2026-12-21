@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const helpers = app.slice(app.indexOf('function escapeHtml('), app.indexOf('// Paste your Firebase Credentials here:'));
+const render = app.slice(app.indexOf('function renderAdminInvestigatorCard('), app.indexOf('function adminResolveDispute('));
+
+test('admin card escapes buyer and seller evidence and rejects unsafe image URLs', () => {
+    const injected = '<img src=x onerror=alert(1)>';
+    const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    const ticket = {
+        id: 'ticket-1', roomId: 'room-1', status: 'suspended', reason: injected,
+        classifications: { problem: injected, goods: injected, tier: injected },
+        confidence: injected, evidenceImg: 'javascript:alert(1)'
+    };
+    const context = vm.createContext({
+        document: { getElementById: () => card },
+        state: { disputes: [ticket], activeDisputeId: ticket.id, rooms: [{ id: 'room-1', buyerId: 'buyer', sellerId: 'seller', topic: injected }],
+            adminDisputeMessages: [{ sender: 'buyer', text: injected }, { sender: 'seller', text: injected }] },
+        isFirebaseEnabled: true, MOCK_PHOTOS: { evidence: {} }, getCategoryLabel: () => 'other'
+    });
+    vm.runInContext(helpers + render + 'renderAdminInvestigatorCard()', context);
+    assert.doesNotMatch(card.innerHTML, /<img src=x|javascript:alert/);
+    assert.match(card.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+    assert.match(card.innerHTML, /ยังไม่มีคำแนะนำผลคดี/);
+    assert.doesNotMatch(card.innerHTML, /admin-dispute-evidence/);
+});
+
+test('admin can open a valid evidence image with the existing viewer', () => {
+    const source = 'data:image/png;base64,AAAA';
+    const evidence = {};
+    const card = { innerHTML: '', querySelector: () => evidence, querySelectorAll: () => [] };
+    const opened = [];
+    const context = vm.createContext({
+        document: { getElementById: () => card },
+        state: { disputes: [{ id: 'ticket-2', roomId: 'room-2', status: 'suspended', evidenceImg: source }],
+            activeDisputeId: 'ticket-2', rooms: [], adminDisputeMessages: [] },
+        isFirebaseEnabled: true, MOCK_PHOTOS: { evidence: {} },
+        getCategoryLabel: () => 'other', openFullImageModal: value => opened.push(value)
+    });
+    vm.runInContext(helpers + render + 'renderAdminInvestigatorCard()', context);
+    assert.match(card.innerHTML, /id="admin-dispute-evidence"/);
+    evidence.onclick();
+    assert.deepEqual(opened, [source]);
+});
+
+test('late chat query cannot replace a newly selected dispute', async () => {
+    const select = app.slice(app.indexOf('function adminSelectDispute('), app.indexOf('function renderAdminInvestigatorCard('));
+    const callbacks = [];
+    let renders = 0;
+    const state = { activeDisputeId: null, disputes: [{ id: 'first', roomId: 'room-1' }, { id: 'second', roomId: 'room-2' }] };
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true, hasAdminUiAccess: () => true, updateViews: () => { renders++; },
+        db: { collection: () => ({ doc: () => ({ collection: () => ({ orderBy: () => ({ get: () => new Promise(resolve => callbacks.push(resolve)) }) }) }) }) },
+        console: { error() {} }
+    });
+    vm.runInContext(select + "adminSelectDispute('first'); adminSelectDispute('second');", context);
+    callbacks[0]({ forEach: fn => fn({ data: () => ({ text: 'old private log' }) }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.activeDisputeId, 'second');
+    assert.equal(state.adminDisputeMessages.length, 0);
+    callbacks[1]({ forEach: fn => fn({ data: () => ({ text: 'current log' }) }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.adminDisputeMessages[0].text, 'current log');
+    assert.equal(renders, 3);
+});

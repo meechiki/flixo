@@ -2404,7 +2404,7 @@ function removeChatPendingImage() {
 
 function openFullImageModal(src) {
     const img = document.getElementById('full-image-viewer-src');
-    const safeSource = safeChatImageSource(src);
+    const safeSource = safeChatImageSource(src) || (Object.values(MOCK_PHOTOS.evidence).includes(src) ? src : '');
     if (!safeSource) return;
     if (img) img.src = safeSource;
     openModal('modal-image-viewer');
@@ -3432,16 +3432,16 @@ function renderAdminPanel() {
                 const roomShortId = d.roomId ? (d.roomId.length > 8 ? d.roomId.slice(0,6) : d.roomId) : 'N/A';
                 
                 disputeHtml += `
-                    <tr ${isSelected} onclick="adminSelectDispute('${d.id}')">
-                        <td><strong>ดีล #${roomShortId}</strong><br><span class="text-muted font-10">${topic.substring(0, 20)}...</span></td>
-                        <td>${d.buyerName}</td>
-                        <td><strong>฿${d.amount.toLocaleString()}</strong></td>
+                    <tr ${isSelected} data-admin-action="select" data-dispute-id="${escapeHtml(d.id)}">
+                        <td><strong>ดีล #${escapeHtml(roomShortId)}</strong><br><span class="text-muted font-10">${escapeHtml(topic.substring(0, 20))}...</span></td>
+                        <td>${escapeHtml(d.buyerName)}</td>
+                        <td><strong>฿${(Number(d.amount) || 0).toLocaleString()}</strong></td>
                         <td>${priorityBadge}</td>
                         <td>${statusLabel}</td>
                         <td>
                             <div style="display:flex;gap:4px;">
-                                <button class="btn-primary btn-sm" onclick="event.stopPropagation(); adminSelectDispute('${d.id}')" style="border-radius: 100px; padding: 4px 10px; font-size: 11px;">วิเคราะห์ AI</button>
-                                <button class="btn-secondary btn-sm" onclick="event.stopPropagation(); toggleArchiveDispute('${d.id}')" title="${(state.archivedDisputes||[]).includes(d.id) ? 'นำกลับมา' : 'เก็บตั๋วนี้'}" style="border-radius: 100px; padding: 4px 8px; font-size: 11px;"><i class="fa-solid fa-${(state.archivedDisputes||[]).includes(d.id) ? 'inbox' : 'box-archive'}"></i></button>
+                                <button class="btn-primary btn-sm" data-admin-action="select" data-dispute-id="${escapeHtml(d.id)}" style="border-radius: 100px; padding: 4px 10px; font-size: 11px;">ดูข้อพิพาท</button>
+                                <button class="btn-secondary btn-sm" data-admin-action="archive" data-dispute-id="${escapeHtml(d.id)}" title="${(state.archivedDisputes||[]).includes(d.id) ? 'นำกลับมา' : 'เก็บตั๋วนี้'}" style="border-radius: 100px; padding: 4px 8px; font-size: 11px;"><i class="fa-solid fa-${(state.archivedDisputes||[]).includes(d.id) ? 'inbox' : 'box-archive'}"></i></button>
                             </div>
                         </td>
                     </tr>
@@ -3449,6 +3449,13 @@ function renderAdminPanel() {
             });
         }
         disputeTbody.innerHTML = disputeHtml;
+        disputeTbody.onclick = event => {
+            const target = event.target.closest('[data-admin-action]');
+            if (!target || !disputeTbody.contains(target)) return;
+            const id = target.dataset.disputeId;
+            if (target.dataset.adminAction === 'archive') toggleArchiveDispute(id);
+            else adminSelectDispute(id);
+        };
     }
     
     renderAdminInvestigatorCard();
@@ -3457,22 +3464,28 @@ function renderAdminPanel() {
 // Select dispute to load its chat messages in real-time for the admin investigator card
 function adminSelectDispute(id) {
     state.activeDisputeId = id;
+    state.adminDisputeMessages = [];
     
     const ticket = state.disputes.find(d => d.id === id);
+    state.adminDisputeLogsState = ticket && isFirebaseEnabled ? 'loading' : 'ready';
+    updateViews();
     if (ticket && isFirebaseEnabled) {
         // Query the specific room messages for the admin view
         db.collection('rooms').doc(ticket.roomId).collection('messages').orderBy('clientTimestamp').get()
             .then(snapshot => {
+                if (state.activeDisputeId !== id || !hasAdminUiAccess()) return;
                 let msgs = [];
                 snapshot.forEach(doc => msgs.push(doc.data()));
                 state.adminDisputeMessages = msgs;
+                state.adminDisputeLogsState = 'ready';
                 updateViews();
             })
             .catch(err => {
+                if (state.activeDisputeId !== id) return;
                 console.error("Error loading dispute logs:", err);
+                state.adminDisputeLogsState = 'error';
+                updateViews();
             });
-    } else {
-        updateViews();
     }
 }
 
@@ -3498,7 +3511,11 @@ function renderAdminInvestigatorCard() {
     const sourceMsgs = isFirebaseEnabled ? (state.adminDisputeMessages || []) : (activeRoom ? activeRoom.messages : []);
     const validMsgs = sourceMsgs.filter(m => !m.isSystem && !m.isProposal);
     
-    if (validMsgs.length === 0) {
+    if (isFirebaseEnabled && state.adminDisputeLogsState === 'loading') {
+        logsHtml = '<div class="text-muted font-11 text-center" style="padding: 10px;">กำลังโหลดบทสนทนา…</div>';
+    } else if (isFirebaseEnabled && state.adminDisputeLogsState === 'error') {
+        logsHtml = '<div class="text-muted font-11 text-center" style="padding: 10px;">โหลดบทสนทนาไม่สำเร็จ กดเลือกข้อพิพาทนี้เพื่อลองอีกครั้ง</div>';
+    } else if (validMsgs.length === 0) {
         logsHtml = `<div class="text-muted font-11 text-center" style="padding: 10px;">ไม่มีประวัติแชทเจรจาในห้องนี้</div>`;
     } else {
         const lastMsgs = validMsgs.slice(-4);
@@ -3516,15 +3533,17 @@ function renderAdminInvestigatorCard() {
             logsHtml += `
                 <div class="ai-chat-bubble ${isHighlighted ? 'highlighted' : ''}">
                     <span class="sender-name ${senderClass}">[${senderRoleText}]:</span>
-                    <span>${msgText}</span>
+                    <span>${escapeHtml(msgText)}</span>
                 </div>
             `;
         });
     }
     
     const isRefund = ticket.aiVerdict === 'REFUND_BUYER';
-    const verdictClass = isRefund ? 'verdict-refund' : 'verdict-release';
-    const verdictText = isRefund ? 'อนุมัติคืนเงินผู้ซื้อ (Refund Buyer)' : 'อนุมัติจ่ายเงินผู้ขาย (Release to Seller)';
+    const isRelease = ticket.aiVerdict === 'RELEASE_SELLER';
+    const verdictClass = isRefund ? 'verdict-refund' : (isRelease ? 'verdict-release' : '');
+    const verdictText = isRefund ? 'ข้อเสนอแนะ: ตรวจสอบการคืนเงินผู้ซื้อ'
+        : (isRelease ? 'ข้อเสนอแนะ: ตรวจสอบการจ่ายเงินผู้ขาย' : 'ยังไม่มีคำแนะนำผลคดี ให้แอดมินตรวจสอบหลักฐาน');
     
     let actionsHtml = '';
     if (ticket.status === 'suspended') {
@@ -3532,10 +3551,10 @@ function renderAdminInvestigatorCard() {
             ? '<div class="alert-box alert-warning">ยังตัดสินการโอนเงินจริงไม่ได้: ต้องเชื่อมผู้ให้บริการและบังคับสิทธิ์แอดมินที่เซิร์ฟเวอร์</div>'
             : `
             <div style="display: flex; gap: 8px; margin-top: 10px;">
-                <button class="btn-danger" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;" onclick="adminResolveDispute('${ticket.id}', 'refund')">
+                <button class="btn-danger" data-admin-verdict="refund" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;">
                     <i class="fa-solid fa-rotate-left"></i> คืนเงินผู้ซื้อ
                 </button>
-                <button class="btn-success" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;" onclick="adminResolveDispute('${ticket.id}', 'release')">
+                <button class="btn-success" data-admin-verdict="release" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;">
                     <i class="fa-solid fa-check"></i> ปล่อยยอดผู้ขาย
                 </button>
             </div>
@@ -3549,7 +3568,9 @@ function renderAdminInvestigatorCard() {
         `;
     }
     
-    const imgUrl = ticket.evidenceImg || (MOCK_PHOTOS.evidence && MOCK_PHOTOS.evidence[ticket.evidence]) || null;
+    const imgUrl = ticket.evidenceImg
+        ? safeChatImageSource(ticket.evidenceImg)
+        : (MOCK_PHOTOS.evidence && MOCK_PHOTOS.evidence[ticket.evidence]) || '';
     
     // Classifications Fallback logic
     let problemVal = (ticket.classifications && ticket.classifications.problem && ticket.classifications.problem !== 'API Error' && ticket.classifications.problem !== 'Unknown')
@@ -3564,7 +3585,7 @@ function renderAdminInvestigatorCard() {
         ? ticket.classifications.tier 
         : `฿${(ticket.amount || 0).toLocaleString()}`;
         
-    let confidenceVal = ticket.confidence || '92%';
+    let confidenceVal = ticket.confidence || 'ไม่ระบุ';
     
     card.innerHTML = `
         <div class="ai-details-wrapper">
@@ -3581,16 +3602,16 @@ function renderAdminInvestigatorCard() {
             <div class="ai-card-section">
                 <div class="ai-card-section-title"><i class="fa-solid fa-tags" style="color:var(--accent);"></i> หมวดหมู่ประเมิน 3 มิติ</div>
                 <div class="ai-classification-badges">
-                    <span class="ai-badge"><i class="fa-solid fa-triangle-exclamation"></i> ปัญหา: ${problemVal}</span>
-                    <span class="ai-badge"><i class="fa-solid fa-box"></i> สินค้า: ${goodsVal}</span>
-                    <span class="ai-badge"><i class="fa-solid fa-coins"></i> มูลค่า: ${tierVal}</span>
+                    <span class="ai-badge"><i class="fa-solid fa-triangle-exclamation"></i> ปัญหา: ${escapeHtml(problemVal)}</span>
+                    <span class="ai-badge"><i class="fa-solid fa-box"></i> สินค้า: ${escapeHtml(goodsVal)}</span>
+                    <span class="ai-badge"><i class="fa-solid fa-coins"></i> มูลค่า: ${escapeHtml(tierVal)}</span>
                 </div>
             </div>
             
             <!-- Summary of Claim -->
             <div class="ai-card-section">
                 <div class="ai-card-section-title"><i class="fa-solid fa-quote-left" style="color:var(--accent);"></i> สรุปข้อร้องเรียนผู้ร้อง</div>
-                <div class="ai-quote-box">"${ticket.reason || 'ไม่มีรายละเอียดระบุเพิ่มเติม'}"</div>
+                <div class="ai-quote-box">"${escapeHtml(ticket.reason || 'ไม่มีรายละเอียดระบุเพิ่มเติม')}"</div>
             </div>
             
             <!-- Chat Excerpts -->
@@ -3603,7 +3624,7 @@ function renderAdminInvestigatorCard() {
             <div class="ai-verdict-card ${verdictClass}">
                 <div class="ai-verdict-header">
                     <span><i class="fa-solid fa-gavel"></i> ผลวิเคราะห์ Typhoon LLM</span>
-                    <span>ความน่าเชื่อถือ ${confidenceVal}</span>
+                    <span>ความน่าเชื่อถือ ${escapeHtml(confidenceVal)}</span>
                 </div>
                 <div class="ai-verdict-main">${verdictText}</div>
             </div>
@@ -3612,7 +3633,7 @@ function renderAdminInvestigatorCard() {
             ${imgUrl ? `
             <div class="ai-card-section">
                 <div class="ai-card-section-title"><i class="fa-solid fa-image" style="color:var(--accent);"></i> รูปภาพหลักฐานแนบ (คลิกขยายดูรูปใหญ่)</div>
-                <div class="ai-evidence-img-container" onclick="openImageViewerModal('${imgUrl}')">
+                <div class="ai-evidence-img-container" id="admin-dispute-evidence">
                     <img src="${imgUrl}" alt="หลักฐาน" class="ai-evidence-img">
                 </div>
             </div>
@@ -3625,6 +3646,11 @@ function renderAdminInvestigatorCard() {
             </div>
         </div>
     `;
+    const evidence = card.querySelector('#admin-dispute-evidence');
+    if (evidence) evidence.onclick = () => openFullImageModal(imgUrl);
+    card.querySelectorAll('[data-admin-verdict]').forEach(button => {
+        button.onclick = () => adminResolveDispute(ticket.id, button.dataset.adminVerdict);
+    });
 }
 
 function adminResolveDispute(disputeId, verdict) {
