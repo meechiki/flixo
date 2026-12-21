@@ -1045,39 +1045,70 @@ function hasAdminUiAccess() {
 
 // ==========================================================================
 
+let roomsListenerRequest = 0;
+let roomsLoadState = 'ready';
 function initRealtimeListeners() {
     if (!isFirebaseEnabled || !state.loggedInUser) return;
+    const request = ++roomsListenerRequest;
+    const sessionUser = state.loggedInUser;
+    if (activeUnsubscribers.rooms) activeUnsubscribers.rooms();
+    if (activeUnsubscribers.users) activeUnsubscribers.users();
+    activeUnsubscribers.rooms = null;
+    activeUnsubscribers.users = null;
+    roomsLoadState = 'loading';
+    renderDealsSidebar();
     try {
         const isAdmin = hasAdminUiAccess();
         
         // 1. Listen to Deals (All rooms for admin, or user-specific rooms for regular members)
         let roomsRef = db.collection('rooms');
-        let roomsQuery = isAdmin ? roomsRef : roomsRef.where('ids', 'array-contains', state.loggedInUser.id);
+        let roomsQuery = isAdmin ? roomsRef : roomsRef.where('ids', 'array-contains', sessionUser.id);
         
         activeUnsubscribers.rooms = roomsQuery.onSnapshot(snapshot => {
+            if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser || (isAdmin && !hasAdminUiAccess())) return;
             let roomsList = [];
             snapshot.forEach(doc => {
                 const data = doc.data();
                 data.id = doc.id;
-                data.activeRole = (data.buyerId === state.loggedInUser.id) ? 'buyer' : 'seller';
+                data.activeRole = (data.buyerId === sessionUser.id) ? 'buyer' : 'seller';
                 roomsList.push(data);
             });
+            roomsLoadState = 'ready';
             state.rooms = roomsList;
 
-            // Auto-select room if none is currently selected and rooms exist
-            if (!state.activeRoomId && roomsList.length > 0) {
-                state.activeRoomId = roomsList[0].id;
+            const previousRoomId = state.activeRoomId;
+            if (!roomsList.some(room => room.id === state.activeRoomId)) {
+                state.activeRoomId = roomsList[0]?.id || null;
+                state.activeRoomMessages = [];
+            }
+            if (!state.activeRoomId && activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+                chatMessageListenerRequest++;
             }
 
             // Re-render sidebar, active chat details & admin panel
             renderDealsSidebar();
             renderDealChatWindow();
+            if (state.activeRoomId && state.activeRoomId !== previousRoomId) listenToActiveChatMessages(state.activeRoomId);
             if (isAdmin) renderAdminPanel();
 
             checkSimulatedDeliveryStatus(roomsList);
             checkAutoReleaseEscrow(roomsList);
         }, err => {
+            if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser) return;
             console.error("Rooms listener error:", err);
+            roomsLoadState = 'error';
+            state.rooms = [];
+            state.activeRoomId = null;
+            state.activeRoomMessages = [];
+            if (activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+                chatMessageListenerRequest++;
+            }
+            renderDealsSidebar();
+            renderDealChatWindow();
         });
             
         // KYC is accessed only through authenticated callable functions.
@@ -1089,6 +1120,7 @@ function initRealtimeListeners() {
         // admins listen to the whole users collection and count who's recently active.
         if (isAdmin) {
             activeUnsubscribers.users = db.collection('users').onSnapshot(snapshot => {
+                if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser || !hasAdminUiAccess()) return;
                 const list = [];
                 snapshot.forEach(doc => list.push(doc.data()));
                 state_allUsersPresence = list;
@@ -1102,6 +1134,10 @@ function initRealtimeListeners() {
         }
     } catch(e) {
         console.warn("initRealtimeListeners error caught safely:", e);
+        if (request === roomsListenerRequest && state.loggedInUser === sessionUser) {
+            roomsLoadState = 'error';
+            renderDealsSidebar();
+        }
     }
 }
 
@@ -1129,6 +1165,7 @@ function listenToAdminDisputes(isAdmin) {
 }
 
 function unsubscribeAllListeners() {
+    roomsListenerRequest++;
     adminDisputeListenerRequest++;
     chatMessageListenerRequest++;
     for (let key in activeUnsubscribers) {
@@ -1712,6 +1749,13 @@ function renderProfileKyc() {
 function renderDealsSidebar() {
     const listDiv = document.getElementById('user-chat-list');
     const badgeCount = document.getElementById('user-deal-badge');
+    if (isFirebaseEnabled && roomsLoadState !== 'ready') {
+        listDiv.innerHTML = roomsLoadState === 'loading'
+            ? '<div class="text-center text-muted p-10 font-12" role="status">กำลังโหลดรายการดีล…</div>'
+            : '<div class="text-center text-muted p-10 font-12" role="alert">โหลดรายการดีลไม่สำเร็จ <button type="button" class="btn-secondary btn-sm" onclick="initRealtimeListeners()">ลองใหม่</button></div>';
+        if (badgeCount) badgeCount.textContent = '0';
+        return;
+    }
     
     // Close any open context menus
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());

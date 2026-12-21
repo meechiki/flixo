@@ -37,6 +37,7 @@ function startKycSession() {
 }
 async function refreshKycStatus() {
     const generation = kycState.generation;
+    const wasAdmin = kycState.isAdmin;
     try {
         const result = await kycCall('kycStatus');
         if (generation !== kycState.generation || !state.loggedInUser) return;
@@ -60,6 +61,7 @@ async function refreshKycStatus() {
     }
     const adminTab = document.getElementById('tab-admin');
     if (!kycState.isAdmin && typeof listenToAdminDisputes === 'function') listenToAdminDisputes(false);
+    if (wasAdmin && !kycState.isAdmin && state.loggedInUser && typeof initRealtimeListeners === 'function') initRealtimeListeners();
     if (adminTab) adminTab.style.display = kycState.isAdmin ? 'flex' : 'none';
     if (!kycState.isAdmin && state.activeTab === 'admin') changeAppTab('dashboard');
     if (state.loggedInUser) renderProfileKyc();
