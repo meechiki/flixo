@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('let disputeSubmitting = false;'), app.indexOf('function getCategoryLabel('));
+
+function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'held', escrowAmount: 500, messages: [] };
+    const state = { loggedInUser: { id: role }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
+    const values = { 'dispute-category': 'scam', 'dispute-reason': 'ไม่ได้รับสินค้า', 'dispute-contact-channel': 'phone', 'dispute-contact-detail': '0812345678' };
+    const fields = new Map();
+    const el = id => { if (!fields.has(id)) fields.set(id, { value: values[id] || '', style: { display: 'block' } }); return fields.get(id); };
+    const button = { innerHTML: 'ส่งเรื่อง', disabled: false };
+    const calls = { set: 0, update: 0, commit: 0, close: 0 };
+    const alerts = [];
+    let release;
+    const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true, disputeEvidenceBase64: 'photo',
+        document: { getElementById: el, querySelector: () => button },
+        db: {
+            collection() { return { doc() { return { id: 'ticket-1', collection() { return { doc() { return {}; } }; } }; } }; },
+            batch() { return {
+                set() { calls.set++; }, update() { calls.update++; },
+                async commit() { calls.commit++; if (gate) await gate; if (fail) throw Error('offline'); }
+            }; }
+        },
+        firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
+        runAiDisputeClassification: async () => ({ priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }),
+        getCategoryLabel: () => 'ข้อพิพาท', getFormattedTime: () => 'now',
+        showToast() {}, closeModal() { calls.close++; }, alert: message => alerts.push(message),
+        console: { error() {} }, Date
+    });
+    vm.runInContext(code, context);
+    return { context, state, room, button, calls, alerts, el, release };
+}
+
+test('buyer dispute saves ticket, room status and notice atomically', async () => {
+    const env = setup({ deferred: true });
+    const sending = vm.runInContext('submitDispute()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(env.button.disabled, true);
+    await vm.runInContext('submitDispute()', env.context);
+    assert.equal(env.calls.commit, 1);
+    env.release();
+    await sending;
+    assert.equal(env.calls.set, 2);
+    assert.equal(env.calls.update, 1);
+    assert.equal(env.calls.close, 1);
+    assert.equal(env.context.disputeEvidenceBase64, null);
+});
+
+test('Firestore failure keeps dispute form and photo for retry', async () => {
+    const env = setup({ fail: true });
+    await vm.runInContext('submitDispute()', env.context);
+    assert.equal(env.calls.close, 0);
+    assert.equal(env.el('dispute-reason').value, 'ไม่ได้รับสินค้า');
+    assert.equal(env.context.disputeEvidenceBase64, 'photo');
+    assert.equal(env.button.disabled, false);
+    assert.match(env.alerts.at(-1), /ลองใหม่/);
+});
+
+test('seller can submit a dispute for the same held deal', async () => {
+    const env = setup({ role: 'seller' });
+    await vm.runInContext('submitDispute()', env.context);
+    assert.equal(env.calls.commit, 1);
+    assert.equal(env.calls.close, 1);
+});
+
+test('non-participant cannot open a dispute', async () => {
+    const env = setup({ role: 'stranger' });
+    await vm.runInContext('submitDispute()', env.context);
+    assert.equal(env.calls.commit, 0);
+});
+
+test('deal without held state cannot open a dispute', async () => {
+    const env = setup();
+    env.room.escrowStatus = 'none';
+    await vm.runInContext('submitDispute()', env.context);
+    assert.equal(env.calls.commit, 0);
+});

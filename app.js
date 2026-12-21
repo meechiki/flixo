@@ -2128,7 +2128,7 @@ function renderDealChatWindow() {
     } else if (activeRoom.escrowStatus === 'released') {
         escrowBadgeHtml = '<span class="badge badge-success bg-teal"><i class="fa-solid fa-check"></i> ดีลเสร็จสมบูรณ์ (Released)</span>';
     } else if (activeRoom.escrowStatus === 'suspended') {
-        escrowBadgeHtml = '<span class="badge bg-red"><i class="fa-solid fa-triangle-exclamation"></i> ระงับเงิน/ข้อพิพาท (Suspended)</span>';
+        escrowBadgeHtml = '<span class="badge bg-red"><i class="fa-solid fa-triangle-exclamation"></i> ดีลมีข้อพิพาท (Suspended)</span>';
     } else {
         escrowBadgeHtml = '<span class="badge badge-outline">ยังไม่เริ่มชำระเงิน</span>';
     }
@@ -2172,7 +2172,7 @@ function renderDealChatWindow() {
                 if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> สถานะจบดีล ยังไม่มีหลักฐานการโอนจากผู้ให้บริการ';
                 actionContainer.innerHTML = `<div class="alert-box alert-success text-center">${isFirebaseEnabled ? 'สถานะดีลปิด รอตรวจสอบจากระบบที่เชื่อถือได้' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}</div>`;
             } else if (activeRoom.escrowStatus === 'suspended') {
-                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ล็อกเงินกลางชั่วคราว (ข้อพิพาท)';
+                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ดีลมีข้อพิพาท ยังไม่ยืนยันยอดเงินจริง';
                 actionContainer.innerHTML = `<div class="alert-box alert-warning text-center">อยู่ระหว่างการพิจารณาจาก Admin</div>`;
             } else {
                 if (infoCard) infoCard.style.display = 'none';
@@ -2211,7 +2211,7 @@ function renderDealChatWindow() {
                 if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> สถานะจบดีล ยังไม่มีหลักฐานการโอนจากผู้ให้บริการ';
                 if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-success text-center">${isFirebaseEnabled ? 'สถานะดีลปิด รอตรวจสอบจากระบบที่เชื่อถือได้' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}</div>`;
             } else if (activeRoom.escrowStatus === 'suspended') {
-                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ล็อกเงินกลางชั่วคราว (ข้อพิพาท)';
+                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ดีลมีข้อพิพาท ยังไม่ยืนยันยอดเงินจริง';
                 if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-warning text-center">อยู่ระหว่างการพิจารณาจาก Admin</div>`;
             } else {
                 if (sellerEscrowCard) sellerEscrowCard.style.display = 'none';
@@ -2305,7 +2305,7 @@ function renderActiveChatMessagesUI() {
                 } else if (activeRoom.escrowStatus === 'suspended') {
                     btnActionHtml = `
                         <div class="alert-box alert-danger text-center bg-red text-white">
-                            <i class="fa-solid fa-triangle-exclamation"></i> เงินกักเก็บถูกแช่ระงับ (ข้อพิพาท)
+                            <i class="fa-solid fa-triangle-exclamation"></i> ดีลมีข้อพิพาท ยังไม่ยืนยันยอดเงินจริง
                         </div>
                     `;
                 }
@@ -3020,7 +3020,10 @@ async function startAdminSupportChat() {
     }
 }
 
+let disputeSubmitting = false;
 async function submitDispute() {
+    if (disputeSubmitting) return;
+    disputeSubmitting = true;
     const submitBtn = document.querySelector('button[onclick="submitDispute()"]');
     const originalBtnHtml = submitBtn ? submitBtn.innerHTML : 'ยืนยันเปิดข้อพิพาท';
     
@@ -3034,6 +3037,15 @@ async function submitDispute() {
         if (!activeRoom) {
             alert('ไม่พบห้องดีลที่กำลังทำรายการ');
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
+            return;
+        }
+        const reporterId = state.loggedInUser?.id;
+        if (activeRoom.buyerId !== reporterId && activeRoom.sellerId !== reporterId) {
+            showToast('เฉพาะคู่ค้าในดีลนี้เท่านั้นที่เปิดข้อพิพาทได้', 'error');
+            return;
+        }
+        if (activeRoom.escrowStatus !== 'held' || activeRoom.hasDispute) {
+            showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
             return;
         }
         
@@ -3074,13 +3086,16 @@ async function submitDispute() {
         // Simulate Typhoon AI Classification safely
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
         const aiAnalysis = await runAiDisputeClassification(messagesPool, reason, activeRoom.escrowAmount, category);
-        const reporterRole = activeRoom.buyerId === state.loggedInUser.id ? 'ผู้ซื้อ' : 'ผู้ขาย';
+        if (state.loggedInUser?.id !== reporterId || state.activeRoomId !== activeRoom.id) return;
+        const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
+        if (!currentRoom || currentRoom.escrowStatus !== 'held' || currentRoom.hasDispute) return;
+        const reporterRole = activeRoom.buyerId === reporterId ? 'ผู้ซื้อ' : 'ผู้ขาย';
         
         const disputeData = {
             roomId: activeRoom.id,
             buyerName: activeRoom.buyerName,
             sellerName: activeRoom.sellerName,
-            reporterId: state.loggedInUser.id,
+            reporterId,
             reporterRole: reporterRole,
             amount: activeRoom.escrowAmount,
             status: 'suspended',
@@ -3097,22 +3112,27 @@ async function submitDispute() {
         if (isFirebaseEnabled) {
             showToast('⏳ กำลังส่งเรื่องเข้าสู่ระบบ...', 'info');
             try {
-                const docRef = await db.collection('disputes').add(disputeData);
-                await db.collection('rooms').doc(activeRoom.id).update({
+                if (!db) throw new Error('Firestore unavailable');
+                const docRef = db.collection('disputes').doc();
+                const roomRef = db.collection('rooms').doc(activeRoom.id);
+                const noticeRef = roomRef.collection('messages').doc();
+                const batch = db.batch();
+                batch.set(docRef, disputeData);
+                batch.update(roomRef, {
                     escrowStatus: 'suspended',
-                    escrowMoneyState: 'ระงับวงเงินกลางชั่วคราว (ข้อร้องเรียนแอดมิน)',
+                    escrowMoneyState: 'มีข้อพิพาท ยังไม่ยืนยันยอดเงินจริงจากผู้ให้บริการ',
                     hasDispute: true
                 });
-                
-                await db.collection('rooms').doc(activeRoom.id).collection('messages').add({
+                batch.set(noticeRef, {
                     sender: 'system',
-                    text: `⚠️ เปิดตั๋วข้อพิพาท #${docRef.id.slice(0, 5)} โดย${reporterRole} [ร้องเรียน: ${getCategoryLabel(category)}] ล็อกยอดโอนชั่วคราวและส่งประวัติวิเคราะห์โดย Typhoon AI`,
+                    text: `⚠️ เปิดตั๋วข้อพิพาท #${docRef.id.slice(0, 5)} โดย${reporterRole} [ร้องเรียน: ${getCategoryLabel(category)}] ยังไม่ยืนยันยอดเงินจริงจากผู้ให้บริการ`,
                     timestamp: getFormattedTime(),
                     clientTimestamp: Date.now(),
                     serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
                     isSystem: true,
                     escrowState: 'suspended'
                 });
+                await batch.commit();
                 
                 // Clear dispute form and state ONLY after successful upload
                 closeModal('modal-dispute');
@@ -3123,7 +3143,7 @@ async function submitDispute() {
                 const preview = document.getElementById('dispute-evidence-preview');
                 if (preview) preview.style.display = 'none';
                 
-                alert('ส่งเรื่องร้องเรียนสำเร็จ ปิดกั้นยอดโอนชั่วคราวและส่งตั๋วเข้าระบบแอดมินแล้ว');
+                alert('ส่งเรื่องร้องเรียนสำเร็จแล้ว สถานะดีลเป็นข้อพิพาท ยังไม่ยืนยันยอดเงินจริง');
             } catch (err) {
                 console.error("Firebase dispute upload error:", err);
                 alert("❌ เกิดข้อผิดพลาดในการส่งข้อมูล: " + err.message + "\nกรุณาลองใหม่อีกครั้ง");
@@ -3166,6 +3186,7 @@ async function submitDispute() {
         console.error("Error in submitDispute:", e);
         alert("❌ เกิดข้อผิดพลาดทางเทคนิค: " + e.message);
     } finally {
+        disputeSubmitting = false;
         if (submitBtn) { 
             submitBtn.innerHTML = originalBtnHtml; 
             submitBtn.disabled = false; 
