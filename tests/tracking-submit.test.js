@@ -16,7 +16,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     };
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
-    const calls = { set: 0, update: 0, commit: 0 };
+    const calls = { set: 0, update: 0, commit: 0, records: [] };
     const notices = [];
     const callbacks = [];
     const context = vm.createContext({
@@ -27,7 +27,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
         db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
-                set() { calls.set++; }, update() { calls.update++; },
+                set(ref, data) { calls.set++; calls.records.push(data); }, update() { calls.update++; },
                 async commit() { calls.commit++; if (gate) await gate; if (fail) throw Error('offline'); }
             }; }
         },
@@ -54,6 +54,8 @@ test('seller tracking, notice and photo commit together before form closes', asy
     assert.equal(env.calls.set, 2);
     assert.equal(env.calls.update, 1);
     assert.equal(env.room.trackingNumber, 'TH123');
+    assert.match(env.calls.records[0].text, /ยังไม่ได้ยืนยันสถานะนำจ่ายจากผู้ให้บริการ/);
+    assert.equal(env.room.deliveredAt, undefined);
     assert.equal(env.el('seller-tracking-form').style.display, 'none');
 });
 

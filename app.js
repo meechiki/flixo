@@ -3,13 +3,9 @@
  * Interactive Simulator Application Logic (v6 - Full Customizations)
  */
 
-// Typhoon API Key is loaded from config.js (git-ignored, never committed).
-// See config.example.js for the template.
+// Legacy Typhoon prototype reads browser config; any value there is public.
+// Leave unset until AI calls move behind a trusted server endpoint.
 const TYPHOON_API_KEY = window.FLIXO_TYPHOON_API_KEY || "";
-
-// Thailand Post Track & Trace static token, same git-ignored config.js pattern.
-// When absent, checkSimulatedDeliveryStatus() falls back to the mock timer.
-const THAILANDPOST_TOKEN = window.FLIXO_THAILANDPOST_TOKEN || "";
 
 // Escapes user-supplied text before it is interpolated into innerHTML, to prevent stored XSS
 // via chat messages / product proposals (e.g. <img onerror=...> in a message or product name).
@@ -1093,7 +1089,6 @@ function initRealtimeListeners() {
             if (state.activeRoomId && state.activeRoomId !== previousRoomId) listenToActiveChatMessages(state.activeRoomId);
             if (isAdmin) renderAdminPanel();
 
-            checkSimulatedDeliveryStatus(roomsList);
             checkAutoReleaseEscrow(roomsList);
         }, err => {
             if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser) return;
@@ -1176,106 +1171,9 @@ function unsubscribeAllListeners() {
     }
 }
 
-// Spec 1.3.1.5: in-platform parcel tracking via Thailand Post's real Track &
-// Trace API (https://track.thailandpost.co.th/developerGuide). Two-step auth:
-// exchange the long-lived static token (THAILANDPOST_TOKEN, from config.js —
-// NEVER hardcode it here) for a ~1-month temporary token, then use that
-// temporary token to query /track. If THAILANDPOST_TOKEN isn't configured, or
-// the live call fails for any reason (network, CORS — this API may not permit
-// direct browser calls; a small server-side proxy would be the production
-// fix), this silently falls back to a simulated transit timer so the rest of
-// the app (which treats `deliveredAt` as carrier-reported truth, never a
-// seller-entered date) keeps working either way.
-const THAILANDPOST_API_BASE = 'https://trackapi.thailandpost.co.th/post/api/v1';
-let _thailandPostTempToken = null;
-let _thailandPostTempTokenExpiresAt = 0;
-
-async function getThailandPostToken() {
-    if (_thailandPostTempToken && Date.now() < _thailandPostTempTokenExpiresAt) {
-        return _thailandPostTempToken;
-    }
-    const response = await fetch(`${THAILANDPOST_API_BASE}/authenticate/token`, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Token ${THAILANDPOST_TOKEN}`,
-            'Content-Type': 'application/json'
-        }
-    });
-    if (!response.ok) throw new Error('Thailand Post auth failed: ' + response.status);
-    const data = await response.json();
-    _thailandPostTempToken = data.token;
-    _thailandPostTempTokenExpiresAt = Date.now() + 25 * 24 * 60 * 60 * 1000; // refresh a few days before the ~1-month expiry
-    return _thailandPostTempToken;
-}
-
-// Returns { delivered: boolean } for one tracking number, using the real API.
-async function fetchThailandPostStatus(trackingNumber) {
-    const token = await getThailandPostToken();
-    const response = await fetch(`${THAILANDPOST_API_BASE}/track`, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Token ${token}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ status: 'all', language: 'TH', barcode: [trackingNumber] })
-    });
-    if (!response.ok) throw new Error('Thailand Post track failed: ' + response.status);
-    const data = await response.json();
-    const events = (data.response && data.response.items && data.response.items[trackingNumber]) || [];
-    const delivered = events.some(e => e.delivery_status === 'S' || e.status === '501');
-    return { delivered };
-}
-
-const MOCK_CARRIER_TRANSIT_MS = 2 * 24 * 60 * 60 * 1000; // fallback simulated time-in-transit before "delivered"
-
-async function checkDeliveryStatusForRoom(room) {
-    if (room.escrowStatus !== 'held' || !room.trackingSubmittedAt || room.deliveredAt) return;
-
-    let isDelivered = false;
-    let statusNote = `${room.trackingCarrier === 'thpost' ? 'ไปรษณีย์ไทย' : 'ระบบขนส่ง'} รายงานว่านำจ่ายสำเร็จแล้ว`;
-
-    if (THAILANDPOST_TOKEN && room.trackingCarrier === 'thpost' && room.trackingNumber) {
-        try {
-            const result = await fetchThailandPostStatus(room.trackingNumber);
-            isDelivered = result.delivered;
-        } catch (err) {
-            console.warn('Thailand Post live status check failed, falling back to simulated timer:', err);
-        }
-    }
-
-    if (!isDelivered && (Date.now() - room.trackingSubmittedAt) > MOCK_CARRIER_TRANSIT_MS) {
-        isDelivered = true;
-        statusNote += ' (จำลอง)';
-    }
-
-    if (!isDelivered) return;
-
-    await db.collection('rooms').doc(room.id).update({ deliveredAt: Date.now() });
-    await db.collection('rooms').doc(room.id).collection('messages').add({
-        sender: 'system',
-        text: `📦 [สถานะพัสดุ]: ${statusNote} กรุณาตรวจสอบสินค้าและกดยืนยันรับสินค้า`,
-        timestamp: getFormattedTime(),
-        clientTimestamp: Date.now(),
-        serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-        isSystem: true
-    });
-}
-
-function checkSimulatedDeliveryStatus(rooms) {
-    if (!isFirebaseEnabled || !db) return;
-    rooms.forEach(room => {
-        checkDeliveryStatusForRoom(room).catch(err => console.warn('Delivery status check failed:', err));
-    });
-}
-
-// Spec 1.3.1.6: if the buyer never confirms receipt, release funds to the
-// seller automatically 4 days after the CARRIER reports the parcel as
-// delivered (room.deliveredAt, set by checkSimulatedDeliveryStatus above) —
-// not from when the seller submitted the tracking number. There is no
-// backend/scheduled job in this static app, so this runs opportunistically
-// whenever any party's client (buyer, seller, or admin) receives a fresh
-// rooms snapshot.
-const AUTO_RELEASE_MS = 4 * 24 * 60 * 60 * 1000;
+// Delivery confirmation and any four-day release must be handled by a trusted
+// server after verifying carrier events. A browser must never infer delivery
+// from elapsed time or write deliveredAt based on a tracking number alone.
 function checkAutoReleaseEscrow(rooms) {
     // Deliberately disabled until a server scheduler can verify delivery,
     // disputes and provider-controlled payout. Client timestamps prove none of these.
@@ -4004,7 +3902,7 @@ async function submitTrackingNumber() {
     if (!sellerShipEvidenceBase64 || sellerShipEvidenceKey !== `${userId}:${activeRoom.id}`) { showToast('📸 กรุณาแนบภาพสภาพสินค้าของดีลนี้ก่อนแจ้งจัดส่ง', 'error'); return; }
     const carrierLabels = { flash:'Flash Express', jt:'J&T Express', thpost:'ไปรษณีย์ไทย', kerry:'Kerry Express', dhl:'DHL', scg:'SCG Express', digital:'ส่งมอบดิจิทัล' };
     const carrierName = carrierLabels[carrier] || carrier;
-    const trackMsg = { sender: 'system', text: `📦 ผู้ขายแจ้งจัดส่งพัสดุแล้ว | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
+    const trackMsg = { sender: 'system', text: `📦 ผู้ขายแจ้งเลขพัสดุ | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}${isFirebaseEnabled ? ' | ยังไม่ได้ยืนยันสถานะนำจ่ายจากผู้ให้บริการ' : ' | โหมดจำลอง'}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
     // Post the seller's condition-before-shipping photo as a regular chat message
     // (sender = seller) so it renders inline and is retrievable as dispute evidence.
     const evidenceMsg = { sender: state.loggedInUser.id, text: '📸 ภาพสภาพสินค้าก่อนจัดส่ง', image: sellerShipEvidenceBase64, timestamp: getFormattedTime(), clientTimestamp: Date.now() + 1 };

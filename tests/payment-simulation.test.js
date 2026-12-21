@@ -50,7 +50,7 @@ test('local prototype uses explicit simulated status and message', () => {
 });
 
 test('old held room cannot trigger client-side automatic release', () => {
-    const releaseCode = app.slice(app.indexOf('const AUTO_RELEASE_MS ='), app.indexOf('// Spec 1.3.5.3:'));
+    const releaseCode = app.slice(app.indexOf('function checkAutoReleaseEscrow('), app.indexOf('// Spec 1.3.5.3:'));
     const context = vm.createContext({ isFirebaseEnabled: true, db: { collection() { throw Error('Unexpected write'); } } });
     vm.runInContext(releaseCode, context);
     vm.runInContext("checkAutoReleaseEscrow([{ id: 'old', escrowStatus: 'held', deliveredAt: 1 }])", context);

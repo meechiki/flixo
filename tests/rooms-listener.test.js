@@ -23,13 +23,32 @@ function setup(role = 'buyer') {
         }; } },
         hasAdminUiAccess: () => false, renderDealsSidebar() {}, renderDealChatWindow() {}, renderAdminPanel() {},
         listenToAdminDisputes() {}, listenToActiveChatMessages: id => opened.push(id),
-        checkSimulatedDeliveryStatus() {}, checkAutoReleaseEscrow() {},
+        checkSimulatedDeliveryStatus() { throw Error('Browser must not infer parcel delivery'); },
+        checkAutoReleaseEscrow() {},
         console: { error() {}, warn() {} }
     });
     vm.runInContext(code, context);
-    const snapshot = ids => ({ forEach(fn) { ids.forEach(id => fn({ id, data: () => ({ buyerId: role, sellerId: 'partner' }) })); } });
+    const snapshot = (ids, data = {}) => ({ forEach(fn) { ids.forEach(id => fn({ id, data: () => ({ buyerId: role, sellerId: 'partner', ...data }) })); } });
     return { context, state, listeners, opened, snapshot };
 }
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: old shipment snapshot does not claim carrier delivery`, () => {
+        const env = setup(role);
+        vm.runInContext('initRealtimeListeners()', env.context);
+        env.listeners[0].success(env.snapshot(['held-room'], {
+            escrowStatus: 'held', trackingCarrier: 'thpost', trackingNumber: 'EXAMPLE',
+            trackingSubmittedAt: 1
+        }));
+        assert.equal(env.state.rooms[0].deliveredAt, undefined);
+        assert.equal(env.state.rooms[0].trackingNumber, 'EXAMPLE');
+    });
+}
+
+test('public app has no carrier token or client delivery writer', () => {
+    assert.doesNotMatch(app, /FLIXO_THAILANDPOST_TOKEN|MOCK_CARRIER_TRANSIT_MS|checkDeliveryStatusForRoom/);
+    assert.doesNotMatch(app, /deliveredAt\s*:/);
+});
 
 for (const role of ['buyer', 'seller']) {
     test(`${role}: late room snapshot after account switch cannot restore old deals`, () => {
