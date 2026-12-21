@@ -2468,11 +2468,17 @@ async function sendDealMessage() {
     
     try {
         if (text && !(await checkMessageFilter(text))) {
-            handleChatWarning(activeRoom.id);
+            if (state.loggedInUser?.id === userId && state.activeRoomId === activeRoom.id) handleChatWarning(activeRoom.id);
+            return;
+        }
+        if (state.loggedInUser?.id !== userId || state.activeRoomId !== activeRoom.id) return;
+        const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
+        if (!currentRoom || currentRoom.escrowStatus === 'released' || currentRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+            showToast('ดีลนี้ปิดแล้ว ส่งข้อความเพิ่มไม่ได้', 'warning');
             return;
         }
         const newMsg = {
-        sender: state.loggedInUser.id,
+        sender: userId,
         text: text,
         imageBase64: pendingImage,
         timestamp: getFormattedTime(),
@@ -2490,19 +2496,20 @@ async function sendDealMessage() {
             renderActiveChatMessagesUI();
             setTimeout(() => handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ'), 1500);
         }
-        if (state.activeRoomId === activeRoom.id) {
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser?.id === userId) {
             if (input) input.value = '';
             removeChatPendingImage();
         }
-        chatDrafts.delete(`${state.loggedInUser.id}:${activeRoom.id}`);
+        chatDrafts.delete(`${userId}:${activeRoom.id}`);
     } catch (err) {
         console.error('Sending message failed:', err);
         sendFailed = true;
     } finally {
         chatMessageSending = false;
         if (sendBtn) sendBtn.innerHTML = originalBtnHtml;
-        if (state.activeRoomId === activeRoom.id) {
-            applyChatComposerState(activeRoom, state.loggedInUser.id);
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser?.id === userId) {
+            const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
+            if (currentRoom) applyChatComposerState(currentRoom, userId);
             if (sendFailed && status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';
         }
     }

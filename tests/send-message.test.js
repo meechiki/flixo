@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('let chatMessageSending = false;'), app.indexOf('function handleAutoResponseSimulation('));
 
-function setup({ role, fail = false, deferred = false }) {
+function setup({ role, fail = false, deferred = false, filterDeferred = false }) {
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', messages: [] };
     const input = { value: 'hello', disabled: false };
     const send = { innerHTML: 'send', disabled: false };
@@ -16,6 +16,8 @@ function setup({ role, fail = false, deferred = false }) {
     let writes = 0;
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    let releaseFilter;
+    const filterGate = filterDeferred ? new Promise(resolve => { releaseFilter = resolve; }) : null;
     const state = { rooms: [room], activeRoomId: room.id, closedRooms: [], loggedInUser: { id: role } };
     const context = vm.createContext({
         state, isFirebaseEnabled: true, chatImagePreparingKey: null, window: { pendingChatImageBase64: 'image-data' },
@@ -23,12 +25,13 @@ function setup({ role, fail = false, deferred = false }) {
         localStorage: { getItem: () => null },
         db: { collection() { return { doc() { return { collection() { return { async add() { writes++; if (gate) await gate; if (fail) throw Error('offline'); } }; } }; } }; } },
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
-        checkMessageFilter: async () => true, applyChatComposerState: () => { input.disabled = false; send.disabled = false; image.disabled = false; status.textContent = ''; },
+        chatDrafts: new Map(), checkMessageFilter: async () => { if (filterGate) await filterGate; return true; },
+        applyChatComposerState: () => { input.disabled = false; send.disabled = false; image.disabled = false; status.textContent = ''; },
         removeChatPendingImage: () => { context.window.pendingChatImageBase64 = null; },
         getFormattedTime: () => 'now', showToast: (...args) => notices.push(args), console: { error() {} }, Date
     });
     vm.runInContext(code, context);
-    return { context, input, send, image, status, room, writes: () => writes, release };
+    return { context, state, input, send, image, status, room, writes: () => writes, release, releaseFilter };
 }
 
 for (const role of ['buyer', 'seller']) {
@@ -64,4 +67,45 @@ test('sending while an attachment is resizing keeps text and makes no write', as
     await vm.runInContext('sendDealMessage()', env.context);
     assert.equal(env.writes(), 0);
     assert.equal(env.input.value, 'hello');
+});
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: room switch during message check cancels old-room write`, async () => {
+        const env = setup({ role, filterDeferred: true });
+        const sending = vm.runInContext('sendDealMessage()', env.context);
+        env.state.activeRoomId = 'room-2';
+        env.releaseFilter();
+        await sending;
+        assert.equal(env.writes(), 0);
+        assert.equal(env.input.value, 'hello');
+    });
+}
+
+test('sign-out during message check cancels write without clearing draft', async () => {
+    const env = setup({ role: 'buyer', filterDeferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    env.state.loggedInUser = null;
+    env.releaseFilter();
+    await sending;
+    assert.equal(env.writes(), 0);
+    assert.equal(env.input.value, 'hello');
+});
+
+test('deal closed during message check cancels write', async () => {
+    const env = setup({ role: 'seller', filterDeferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    env.room.status = 'closed';
+    env.releaseFilter();
+    await sending;
+    assert.equal(env.writes(), 0);
+    assert.equal(env.input.value, 'hello');
+});
+
+test('room snapshot replaced with a closed deal during message check cancels write', async () => {
+    const env = setup({ role: 'buyer', filterDeferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    env.state.rooms = [{ ...env.room, escrowStatus: 'released' }];
+    env.releaseFilter();
+    await sending;
+    assert.equal(env.writes(), 0);
 });
