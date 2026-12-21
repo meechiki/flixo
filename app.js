@@ -1720,8 +1720,8 @@ function renderDealsSidebar() {
         const isArchived = state.archivedRooms.includes(room.id);
         
         let statusBadge = '';
-        if (room.escrowStatus === 'held') statusBadge = `<span class="chat-item-badge held">${isEn ? 'Funds Held' : 'กักเก็บเงิน'}</span>`;
-        else if (room.escrowStatus === 'released') statusBadge = `<span class="chat-item-badge released">${isEn ? 'Funds Payout' : 'โอนเงินแล้ว'}</span>`;
+        if (room.escrowStatus === 'held') statusBadge = `<span class="chat-item-badge held">${isFirebaseEnabled ? (isEn ? 'Hold unverified' : 'Hold ยังไม่ยืนยัน') : (isEn ? 'Demo hold' : 'กักยอดจำลอง')}</span>`;
+        else if (room.escrowStatus === 'released') statusBadge = `<span class="chat-item-badge released">${isFirebaseEnabled ? (isEn ? 'Payout unverified' : 'ยังไม่ยืนยันการโอน') : (isEn ? 'Demo complete' : 'จบดีลจำลอง')}</span>`;
         else if (room.escrowStatus === 'suspended') statusBadge = `<span class="chat-item-badge suspended">${isEn ? 'Suspended' : 'ระงับดีล'}</span>`;
         
         const isActive = state.activeRoomId === room.id ? 'active' : '';
@@ -1793,7 +1793,7 @@ function closeDeal(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
     const room = state.rooms.find(r => r.id === roomId);
     if (!room || room.escrowStatus !== 'released') {
-        showToast('❌ ปิดได้เพียงเมื่อโอนเงินเสร็จแล้ว', 'error');
+        showToast('ปิดได้เฉพาะดีลที่มีสถานะจบแล้ว', 'error');
         return;
     }
     state.closedRooms.push(roomId);
@@ -2042,6 +2042,7 @@ function restoreChatDraftForRoom(room) {
     if (nextKey === renderedChatDraftKey) return;
     if (renderedChatDraftKey !== null && typeof removeProductImage === 'function') removeProductImage();
     if (typeof clearShipEvidence === 'function') clearShipEvidence();
+    if (typeof clearReceiptEvidence === 'function') clearReceiptEvidence();
     const input = document.getElementById('active-chat-input');
     if (renderedChatDraftKey) {
         chatDrafts.set(renderedChatDraftKey, {
@@ -2160,16 +2161,16 @@ function renderDealChatWindow() {
                     <div id="receipt-evidence-preview-wrap" style="display:none; margin-bottom:8px; text-align:center;">
                         <img id="receipt-evidence-preview-img" style="max-width:140px;max-height:140px;border-radius:8px;object-fit:cover;">
                     </div>
-                    <button class="btn-success btn-block" id="btn-confirm-receipt" onclick="triggerConfirmReceiptFlow('${activeRoom.id}')">
-                        <i class="fa-solid fa-camera"></i> <span id="confirm-receipt-btn-label">แนบภาพสินค้าที่ได้รับ & ยืนยันรับสินค้า</span>
+                    <button class="btn-success btn-block" id="btn-confirm-receipt" onclick="triggerConfirmReceiptFlow('${activeRoom.id}')" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจยอดและโอนจากผู้ให้บริการ"' : ''}>
+                        <i class="fa-solid fa-camera"></i> <span id="confirm-receipt-btn-label">${isFirebaseEnabled ? 'ยังไม่เปิดยืนยันรับสินค้า' : 'แนบภาพสินค้าและจบดีลจำลอง'}</span>
                     </button>
                     <button class="btn-danger btn-block mt-8" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
                         <i class="fa-solid fa-triangle-exclamation"></i> แจ้งโดนโกง (เปิดข้อพิพาท)
                     </button>
                 `;
             } else if (activeRoom.escrowStatus === 'released') {
-                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> โอนเงินเข้าบัญชีเรียบร้อย';
-                actionContainer.innerHTML = `<div class="alert-box alert-success text-center">ดีลสัญญาเสร็จสมบูรณ์เรียบร้อยแล้ว</div>`;
+                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> สถานะจบดีล ยังไม่มีหลักฐานการโอนจากผู้ให้บริการ';
+                actionContainer.innerHTML = `<div class="alert-box alert-success text-center">${isFirebaseEnabled ? 'สถานะดีลปิด รอตรวจสอบจากระบบที่เชื่อถือได้' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}</div>`;
             } else if (activeRoom.escrowStatus === 'suspended') {
                 if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ล็อกเงินกลางชั่วคราว (ข้อพิพาท)';
                 actionContainer.innerHTML = `<div class="alert-box alert-warning text-center">อยู่ระหว่างการพิจารณาจาก Admin</div>`;
@@ -2207,8 +2208,8 @@ function renderDealChatWindow() {
                     `;
                 }
             } else if (activeRoom.escrowStatus === 'released') {
-                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> โอนเงินเข้าบัญชีเรียบร้อย';
-                if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-success text-center">ดีลสัญญาเสร็จสมบูรณ์เรียบร้อยแล้ว</div>`;
+                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> สถานะจบดีล ยังไม่มีหลักฐานการโอนจากผู้ให้บริการ';
+                if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-success text-center">${isFirebaseEnabled ? 'สถานะดีลปิด รอตรวจสอบจากระบบที่เชื่อถือได้' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}</div>`;
             } else if (activeRoom.escrowStatus === 'suspended') {
                 if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ล็อกเงินกลางชั่วคราว (ข้อพิพาท)';
                 if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-warning text-center">อยู่ระหว่างการพิจารณาจาก Admin</div>`;
@@ -2292,13 +2293,13 @@ function renderActiveChatMessagesUI() {
                 } else if (activeRoom.escrowStatus === 'held') {
                     btnActionHtml = `
                         <div class="alert-box alert-info text-center font-10">
-                            <i class="fa-solid fa-vault"></i> เงินถูกกักในระบบแล้ว ตรวจสอบสิทธิ์สัญญากับคู่ค้าได้เลย
+                            <i class="fa-solid fa-vault"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}
                         </div>
                     `;
                 } else if (activeRoom.escrowStatus === 'released') {
                     btnActionHtml = `
                         <div class="alert-box alert-success text-center bg-teal text-white">
-                            <i class="fa-solid fa-circle-check"></i> ดีลเสร็จสมบูรณ์ โอนเงินออกแล้ว
+                            <i class="fa-solid fa-circle-check"></i> ${isFirebaseEnabled ? 'สถานะปิดดีล ยังไม่ยืนยันการโอน' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}
                         </div>
                     `;
                 } else if (activeRoom.escrowStatus === 'suspended') {
@@ -2775,25 +2776,48 @@ function simulateKycPaymentSuccess() {
 // Spec 1.3.1.10: buyer must attach a photo of the item's actual received
 // condition before confirming receipt; stored as dispute evidence alongside
 // the seller's pre-ship photo (submitTrackingNumber -> shipEvidenceImg).
+let receiptEvidenceRequest = 0;
+let buyerReceiptEvidenceKey = null;
+function clearReceiptEvidence() {
+    receiptEvidenceRequest++;
+    buyerReceiptEvidenceBase64 = null;
+    buyerReceiptEvidenceKey = null;
+    const input = document.getElementById('receipt-evidence-file-input');
+    const wrap = document.getElementById('receipt-evidence-preview-wrap');
+    if (input) input.value = '';
+    if (wrap) wrap.style.display = 'none';
+}
 function handleReceiptEvidenceSelect(event) {
+    if (isFirebaseEnabled) return;
     const file = event.target.files[0];
     if (!file) return;
     if (!validateImageFile(file)) return;
-
+    const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
+    const request = ++receiptEvidenceRequest;
+    buyerReceiptEvidenceBase64 = null;
+    buyerReceiptEvidenceKey = null;
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== receiptEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         buyerReceiptEvidenceBase64 = resizedBase64;
+        buyerReceiptEvidenceKey = key;
         const wrap = document.getElementById('receipt-evidence-preview-wrap');
         const img = document.getElementById('receipt-evidence-preview-img');
         const label = document.getElementById('confirm-receipt-btn-label');
         if (img) img.src = resizedBase64;
         if (wrap) wrap.style.display = 'block';
-        if (label) label.textContent = 'ตรวจของครบแล้ว & ปล่อยเงินโอน';
-        showToast('📸 แนบภาพสำเร็จ กดปุ่มอีกครั้งเพื่อยืนยันรับสินค้า', 'success');
+        if (label) label.textContent = 'ตรวจของครบแล้ว & จบดีลจำลอง';
+        showToast('📸 แนบภาพสำเร็จ กดอีกครั้งเพื่อจบดีลจำลอง', 'success');
     });
 }
 
 function triggerConfirmReceiptFlow(roomId) {
-    if (!buyerReceiptEvidenceBase64) {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดการยืนยันรับสินค้าและโอนเงินจริง', 'warning');
+        return;
+    }
+    const activeRoom = state.rooms.find(r => r.id === roomId);
+    if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'held') return;
+    if (!buyerReceiptEvidenceBase64 || buyerReceiptEvidenceKey !== `${state.loggedInUser.id}:${roomId}`) {
         showToast('📸 กรุณาแนบภาพสภาพสินค้าที่ได้รับก่อนยืนยันรับสินค้า', 'info');
         const input = document.getElementById('receipt-evidence-file-input');
         if (input) input.click();
@@ -2808,45 +2832,27 @@ function confirmEscrowReceipt(roomId) {
         return;
     }
     const activeRoom = state.rooms.find(r => r.id === roomId);
-    if (!activeRoom) return;
+    if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'held') return;
+    if (!buyerReceiptEvidenceBase64 || buyerReceiptEvidenceKey !== `${state.loggedInUser.id}:${roomId}`) return;
 
-    if (confirm('คุณแน่ใจว่าได้รับของครบถ้วนแล้ว? หลังจากกดยอมรับ ระบบจะปล่อยโอนเงินให้ฝั่งผู้ขายทันที ดีลนี้จะถือว่าเสร็จสมบูรณ์และปิดแชท')) {
+    if (confirm('คุณแน่ใจว่าได้รับของครบถ้วนแล้ว? ระบบจะจบดีลจำลองและปิดแชท ไม่มีการโอนเงินจริง')) {
         const receiptImg = buyerReceiptEvidenceBase64;
         const evidenceMsg = { sender: state.loggedInUser.id, text: '📸 ภาพสภาพสินค้าที่ได้รับจริง', image: receiptImg, timestamp: getFormattedTime(), clientTimestamp: Date.now() };
-        if (isFirebaseEnabled && db) {
-            db.collection('rooms').doc(activeRoom.id).update({
-                escrowStatus: 'released',
-                status: 'closed',
-                escrowMoneyState: 'โอนเงินเข้าบัญชีเรียบร้อย',
-                receiptEvidenceImg: receiptImg
-            });
-            db.collection('rooms').doc(activeRoom.id).collection('messages').add({ ...evidenceMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-            db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-                sender: 'system',
-                text: `🔒 [ระบบตัวกลาง]: ผู้ซื้อกดยืนยันรับของสำเร็จ โอนเงิน ฿${activeRoom.escrowAmount.toLocaleString()} เข้าบัญชีเรียบร้อย จบดีลสมบูรณ์และปิดห้องแชทถาวร`,
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now() + 1,
-                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                isSystem: true,
-                escrowState: 'released'
-            });
-        } else {
             activeRoom.escrowStatus = 'released';
             activeRoom.status = 'closed';
-            activeRoom.escrowMoneyState = 'โอนเงินเข้าบัญชีเรียบร้อย';
+            activeRoom.escrowMoneyState = 'จบดีลจำลอง ไม่มีการโอนเงินจริง';
             activeRoom.receiptEvidenceImg = receiptImg;
             activeRoom.messages.push(evidenceMsg, {
                 sender: 'system',
-                text: `🔒 [ระบบตัวกลาง]: ผู้ซื้อกดยืนยันรับของสำเร็จ โอนเงิน ฿${activeRoom.escrowAmount.toLocaleString()} เข้าบัญชีเรียบร้อย จบดีลสมบูรณ์และปิดห้องแชทถาวร`,
+                text: `🔒 [โหมดจำลอง]: ผู้ซื้อยืนยันรับของและจบดีลจำลอง ฿${activeRoom.escrowAmount.toLocaleString()} ไม่มีการโอนเงินจริง`,
                 timestamp: getFormattedTime(),
                 clientTimestamp: Date.now() + 1,
                 isSystem: true,
                 escrowState: 'released'
             });
             updateViews();
-        }
-        buyerReceiptEvidenceBase64 = null;
-        showToast('🔒 ดีลเสร็จสมบูรณ์เรียบร้อยแล้ว', 'success');
+        clearReceiptEvidence();
+        showToast('🔒 จบดีลจำลองแล้ว ไม่มีการโอนเงินจริง', 'success');
     }
 }
 
