@@ -314,7 +314,7 @@
                         <div class="profile-actions-compact" style="margin-top: 32px; width: 100%;">
                             <div id="dashboard-bank-info" style="display:none;" class="bank-info-box" style="border-radius: 16px; margin-bottom: 16px;">
                                 <div id="bank-info-display" class="bank-info-detail"></div>
-                                <button class="btn-secondary btn-sm" onclick="document.getElementById('modal-bank-account').style.display='flex';" style="border-radius: 16px;" id="txt-edit-bank">แก้ไขบัญชี</button>
+                                <button class="btn-secondary btn-sm" onclick="openBankAccountModal()" style="border-radius: 16px;" id="txt-edit-bank">แก้ไขบัญชี</button>
                             </div>
                             
                             <button class="btn-primary btn-block" id="btn-kyc-dashboard-trigger" onclick="openKycModal('self')" style="border-radius: 16px; padding: 12px;">
@@ -838,7 +838,7 @@
                 <button class="close-btn" onclick="closeModal('modal-bank-account')">&times;</button>
             </div>
             <div class="modal-body">
-                <p class="modal-desc">FLIXO ต้องการข้อมูลบัญชีธนาคารเพื่อใช้ในการโอนเงินคืนหรือชำระยอดดีลให้คุณ</p>
+                <p class="modal-desc">โหมดจำลองในเครื่องเท่านั้น ไม่มีการโอนเงินจริง ระบบออนไลน์ยังไม่รับข้อมูลบัญชีธนาคาร</p>
                 <div class="form-group mt-15">
                     <label for="bank-name-select">ธนาคาร</label>
                     <select id="bank-name-select">

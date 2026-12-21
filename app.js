@@ -3802,30 +3802,45 @@ function showProposalDetail(propJson) {
     } catch(e) { console.error(e); }
 }
 
-function submitBankAccount() {
-    const bank = document.getElementById('bank-name-select').value;
-    const num = document.getElementById('bank-account-number').value.trim();
-    const name = document.getElementById('bank-account-name').value.trim();
-    if (!num || !name) { showToast('❌ กรุณากรอกข้อมูลให้ครบ', 'error'); return; }
-    state.loggedInUser.bankInfo = { bank, accountNumber: num, accountName: name };
-    if (isFirebaseEnabled && db) {
-        db.collection('users').doc(state.loggedInUser.id).update({ bankInfo: state.loggedInUser.bankInfo });
+function openBankAccountModal() {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่รับข้อมูลบัญชีธนาคาร: ต้องมีผู้ให้บริการโอนเงินที่อนุมัติและตรวจความปลอดภัยก่อน', 'warning');
+        return;
     }
+    openModal('modal-bank-account');
+}
+
+function submitBankAccount() {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่รับข้อมูลบัญชีธนาคารในระบบออนไลน์', 'warning');
+        return;
+    }
+    if (!state.loggedInUser) return;
+    const bank = document.getElementById('bank-name-select').value;
+    const num = document.getElementById('bank-account-number').value.replace(/\D/g, '');
+    const name = document.getElementById('bank-account-name').value.trim();
+    if (!/^\d{10,12}$/.test(num) || !name) { showToast('กรุณากรอกชื่อและเลขบัญชี 10–12 หลักให้ถูกต้อง', 'error'); return; }
+    state.loggedInUser.bankInfo = { bank, accountNumber: num, accountName: name };
     closeModal('modal-bank-account');
     updateBankInfoDisplay();
-    showToast('✅ บันทึกข้อมูลธนาคารเรียบร้อย', 'success');
+    showToast('บันทึกบัญชีสำหรับโหมดจำลองในเครื่องแล้ว ไม่มีการโอนเงินจริง', 'success');
 }
 
 function updateBankInfoDisplay() {
     const bi = state.loggedInUser && state.loggedInUser.bankInfo;
     const box = document.getElementById('dashboard-bank-info');
     const detail = document.getElementById('bank-info-display');
+    if (isFirebaseEnabled) {
+        if (box) box.style.display = 'none';
+        return;
+    }
     if (bi && box && detail) {
         box.style.display = 'block';
+        const masked = String(bi.accountNumber || '').replace(/\D/g, '').replace(/.(?=.{4})/g, '•');
         detail.innerHTML = `
-            <span>ธนาคาร</span> ${bi.bank}<br>
-            <span>ชื่อบัญชี</span> ${bi.accountName}<br>
-            <span>เลขบัญชี</span> ${bi.accountNumber}
+            <span>ธนาคาร</span> ${escapeHtml(bi.bank)}<br>
+            <span>ชื่อบัญชี</span> ${escapeHtml(bi.accountName)}<br>
+            <span>เลขบัญชี</span> ${escapeHtml(masked)}
         `;
     } else if (box) {
         box.style.display = 'none';
