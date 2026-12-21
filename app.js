@@ -2043,6 +2043,7 @@ function restoreChatDraftForRoom(room) {
     if (renderedChatDraftKey !== null && typeof removeProductImage === 'function') removeProductImage();
     if (typeof clearShipEvidence === 'function') clearShipEvidence();
     if (typeof clearReceiptEvidence === 'function') clearReceiptEvidence();
+    if (typeof clearDisputeEvidence === 'function') clearDisputeEvidence();
     const input = document.getElementById('active-chat-input');
     if (renderedChatDraftKey) {
         chatDrafts.set(renderedChatDraftKey, {
@@ -2857,22 +2858,58 @@ function confirmEscrowReceipt(roomId) {
 }
 
 // File base64 trigger for dispute evidence photo upload (compressed to fit Firestore 1MB limits)
+let disputeEvidenceRequest = 0;
+let disputeEvidenceKey = null;
+let disputeFormRoomId = null;
+function clearDisputeEvidence() {
+    disputeEvidenceRequest++;
+    disputeEvidenceBase64 = null;
+    disputeEvidenceKey = null;
+    const input = document.getElementById('dispute-evidence-file');
+    const preview = document.getElementById('dispute-evidence-preview');
+    const status = document.getElementById('dispute-evidence-status');
+    if (input) input.value = '';
+    if (preview) preview.style.display = 'none';
+    if (status) status.textContent = '';
+}
 function handleDisputeFileChange(event) {
     const file = event.target.files[0];
     if (!file) return;
-    
+    if (!validateImageFile(file)) return;
+    const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
+    if (disputeFormRoomId !== state.activeRoomId) return;
+    const request = ++disputeEvidenceRequest;
+    disputeEvidenceBase64 = null;
+    disputeEvidenceKey = null;
+    const status = document.getElementById('dispute-evidence-status');
+    const preview = document.getElementById('dispute-evidence-preview');
+    if (preview) preview.style.display = 'none';
+    if (status) status.textContent = 'กำลังเตรียมภาพหลักฐาน…';
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== disputeEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}` || disputeFormRoomId !== state.activeRoomId) return;
         disputeEvidenceBase64 = resizedBase64;
+        disputeEvidenceKey = key;
         const preview = document.getElementById('dispute-evidence-preview');
         if (preview) {
             preview.style.backgroundImage = `url('${resizedBase64}')`;
             preview.style.display = 'block';
         }
+        if (status) status.textContent = 'ภาพหลักฐานพร้อมส่ง';
+    }, function() {
+        if (request !== disputeEvidenceRequest) return;
+        if (status) status.textContent = 'อ่านภาพไม่สำเร็จ กรุณาเลือกใหม่';
     });
 }
 
 // Dispute modal trigger & submission
 function triggerOpenDisputeModal(roomId) {
+    const targetRoomId = roomId || state.activeRoomId;
+    const room = state.rooms.find(r => r.id === targetRoomId);
+    const userId = state.loggedInUser?.id;
+    if (!room || targetRoomId !== state.activeRoomId || (room.buyerId !== userId && room.sellerId !== userId) || room.escrowStatus !== 'held' || room.hasDispute) {
+        showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
+        return;
+    }
     const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('สมาชิกต้องยืนยันตัวตน (e-KYC) สำเร็จก่อนสร้างตั๋วพิพาทร้องเรียน');
@@ -2881,9 +2918,13 @@ function triggerOpenDisputeModal(roomId) {
     }
     
     // Auto-select category depending on buyer/seller role
-    const targetRoomId = roomId || state.activeRoomId;
-    const room = state.rooms.find(r => r.id === targetRoomId);
     const isSeller = room && room.sellerId === state.loggedInUser.id;
+    if (disputeFormRoomId !== targetRoomId) {
+        clearDisputeEvidence();
+        const reason = document.getElementById('dispute-reason');
+        if (reason) reason.value = '';
+    }
+    disputeFormRoomId = targetRoomId;
     const categorySelect = document.getElementById('dispute-category');
     
     if (categorySelect && isSeller) {
@@ -3077,7 +3118,7 @@ async function submitDispute() {
         const reason = contactDetail ? `${reasonInput}\n[ช่องทางติดต่อกลับ: ${contactChannel} -> ${contactDetail}]` : reasonInput;
         
         // MANDATORY REAL EVIDENCE UPLOAD
-        if (!disputeEvidenceBase64) {
+        if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) {
             alert('ความปลอดภัยของระบบ: กรุณาอัปโหลดรูปภาพหลักฐานการทุจริตอย่างน้อย 1 รูป เพื่อประกอบสำนวนร้องเรียน');
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
             return;
@@ -3087,6 +3128,7 @@ async function submitDispute() {
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
         const aiAnalysis = await runAiDisputeClassification(messagesPool, reason, activeRoom.escrowAmount, category);
         if (state.loggedInUser?.id !== reporterId || state.activeRoomId !== activeRoom.id) return;
+        if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) return;
         const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
         if (!currentRoom || currentRoom.escrowStatus !== 'held' || currentRoom.hasDispute) return;
         const reporterRole = activeRoom.buyerId === reporterId ? 'ผู้ซื้อ' : 'ผู้ขาย';
@@ -3136,7 +3178,7 @@ async function submitDispute() {
                 
                 // Clear dispute form and state ONLY after successful upload
                 closeModal('modal-dispute');
-                disputeEvidenceBase64 = null;
+                clearDisputeEvidence();
                 document.getElementById('dispute-reason').value = '';
                 const fileInput = document.getElementById('dispute-evidence-file');
                 if (fileInput) fileInput.value = '';
@@ -3173,7 +3215,7 @@ async function submitDispute() {
             updateViews();
             
             closeModal('modal-dispute');
-            disputeEvidenceBase64 = null;
+            clearDisputeEvidence();
             document.getElementById('dispute-reason').value = '';
             const fileInput = document.getElementById('dispute-evidence-file');
             if (fileInput) fileInput.value = '';

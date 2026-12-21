@@ -18,7 +18,7 @@ function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, disputeEvidenceBase64: 'photo',
+        state, isFirebaseEnabled: true, disputeEvidenceBase64: 'photo', disputeEvidenceKey: `${role}:room-1`, disputeFormRoomId: 'room-1',
         document: { getElementById: el, querySelector: () => button },
         db: {
             collection() { return { doc() { return { id: 'ticket-1', collection() { return { doc() { return {}; } }; } }; } }; },
@@ -30,7 +30,7 @@ function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
         runAiDisputeClassification: async () => ({ priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }),
         getCategoryLabel: () => 'ข้อพิพาท', getFormattedTime: () => 'now',
-        showToast() {}, closeModal() { calls.close++; }, alert: message => alerts.push(message),
+        showToast() {}, closeModal() { calls.close++; }, clearDisputeEvidence() { context.disputeEvidenceBase64 = null; }, alert: message => alerts.push(message),
         console: { error() {} }, Date
     });
     vm.runInContext(code, context);

@@ -926,7 +926,7 @@
                 <button class="close-btn" onclick="closeModal('modal-dispute')">&times;</button>
             </div>
             <div class="modal-body" style="max-height: 520px; overflow-y: auto;">
-                <p class="modal-desc" style="margin-bottom: 14px;">หากพบปัญหาการซื้อขายหรือโดนทุจริต เปิดข้อพิพาทเพื่อระงับเงินชั่วคราวและส่งเรื่องให้ AI/Admin ตรวจสอบ</p>
+                <p class="modal-desc" style="margin-bottom: 14px;">หากพบปัญหาการซื้อขาย ให้ส่งเรื่องและหลักฐานเพื่อให้แอดมินตรวจสอบ สถานะนี้ยังไม่ยืนยันว่ามีเงินจริงถูกกัก</p>
                 
                 <div class="form-group">
                     <label for="dispute-category">หมวดหมู่ปัญหา <span class="req">*</span></label>
@@ -958,7 +958,8 @@
 
                 <div class="form-group">
                     <label>รูปภาพหลักฐาน (บังคับ 1 รูป)</label>
-                    <input type="file" id="dispute-evidence-file" accept="image/*" class="form-control" onchange="handleDisputeFileChange(event)">
+                    <input type="file" id="dispute-evidence-file" accept="image/jpeg,image/jpg,image/png" class="form-control" onchange="handleDisputeFileChange(event)">
+                    <p id="dispute-evidence-status" role="status" aria-live="polite" class="chat-compose-status"></p>
                     <div id="dispute-evidence-preview" class="preview-img-container mt-15" style="display:none;height:140px;background-size:contain;background-repeat:no-repeat;background-position:center;border:1.5px dashed var(--border);border-radius:8px;"></div>
                 </div>
 
