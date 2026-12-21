@@ -8,7 +8,7 @@ const code = app.slice(app.indexOf('let proposalSending = false;'), app.indexOf(
 
 function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     const room = { id: 'room-1', sellerId: 'seller', buyerId: 'buyer', escrowStatus: 'none', escrowAmount: 0 };
-    const state = { loggedInUser: { id: role, kycStatus: 'verified' }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
+    const state = { loggedInUser: { id: role, kycStatus: 'verified' }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [], closedRooms: [] };
     const fields = new Map();
     const el = id => {
         if (!fields.has(id)) fields.set(id, { value: ({ 'prop-name': 'สินค้า', 'prop-price': '500', 'prop-type': 'physical', 'prop-category': 'other', 'prop-desc': 'รายละเอียด' })[id] || '', style: {} });
@@ -33,6 +33,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
         getFormattedTime: () => 'now', updateProposalUI() {}, alert() {}, openKycModal() {}, console: { error() {} }, Date, Math
     });
     vm.runInContext(code, context);
+    vm.runInContext(app.slice(app.indexOf('function updateProposalUI()'), app.indexOf('async function checkMessageFilter')), context);
     return { context, state, room, button, notices, calls, el, release };
 }
 
@@ -94,4 +95,29 @@ test('offer cannot send while its product photo is being prepared', async () => 
     await vm.runInContext('sendProductProposal()', env.context);
     assert.equal(env.calls.commit, 0);
     assert.match(env.notices.at(-1)[0], /กำลังเตรียมรูป/);
+});
+
+for (const [label, change] of [
+    ['funds held', room => { room.escrowStatus = 'held'; }],
+    ['dispute suspended', room => { room.escrowStatus = 'suspended'; }],
+    ['deal released', room => { room.escrowStatus = 'released'; }],
+    ['room closed', room => { room.status = 'closed'; }]
+]) {
+    test(`${label} blocks seller proposal in UI and send handler`, async () => {
+        const env = setup();
+        change(env.room);
+        vm.runInContext('updateProposalUI()', env.context);
+        assert.equal(env.button.disabled, true);
+        assert.match(env.button.innerHTML, /ไม่เปิดรับ/);
+        await vm.runInContext('sendProductProposal()', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.match(env.notices.at(-1)[0], /ไม่เปิดรับ/);
+    });
+}
+
+test('locally closed deal blocks another seller proposal', async () => {
+    const env = setup();
+    env.state.closedRooms.push(env.room.id);
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 0);
 });

@@ -2584,6 +2584,10 @@ async function sendProductProposal() {
         showToast('❌ เฉพาะผู้ขายเท่านั้นที่สามารถสร้างใบเสนอราคาได้', 'error');
         return;
     }
+    if (activeRoom.escrowStatus !== 'none' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+        showToast('ดีลนี้ไม่เปิดรับใบเสนอราคาแล้ว', 'warning');
+        return;
+    }
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
     const isAdmin = hasAdminUiAccess();
@@ -4007,6 +4011,11 @@ function updateProposalUI() {
     if (!activeRoom) return;
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
     if (!sendBtn) return;
+    if (activeRoom.escrowStatus !== 'none' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fa-solid fa-lock"></i> ดีลนี้ไม่เปิดรับข้อเสนอ';
+        return;
+    }
     if (proposalSending || productImagePreparingKey === `${state.loggedInUser?.id}:${activeRoom.id}`) {
         sendBtn.disabled = true;
         sendBtn.innerHTML = proposalSending ? '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...' : '<i class="fa-solid fa-spinner fa-spin"></i> กำลังเตรียมรูป...';
