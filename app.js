@@ -2932,6 +2932,11 @@ function triggerOpenDisputeModal(roomId) {
     } else if (categorySelect) {
         categorySelect.value = 'scam';
     }
+    const supportButton = document.getElementById('btn-admin-support-chat');
+    if (supportButton) {
+        supportButton.disabled = isFirebaseEnabled;
+        supportButton.textContent = isFirebaseEnabled ? 'ยังไม่เปิดแชทแอดมิน' : 'แชทแอดมินจำลอง';
+    }
     
     document.getElementById('modal-dispute').style.display = 'flex';
 }
@@ -2941,10 +2946,14 @@ async function startAdminSupportChat() {
         showToast('❌ กรุณาเข้าสู่ระบบก่อนใช้งานแชทแอดมิน', 'error');
         return;
     }
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดแชทแอดมินจริง: ต้องผูกกับบัญชีและสิทธิ์แอดมินฝั่งเซิร์ฟเวอร์ก่อน', 'warning');
+        return;
+    }
 
     const adminPartner = {
         id: '000-001',
-        name: 'FLIXO Support Admin',
+        name: 'FLIXO Support Admin [โหมดจำลอง]',
         phone: '0830158022',
         kycStatus: 'verified',
         avatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=admin'

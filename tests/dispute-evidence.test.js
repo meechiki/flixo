@@ -14,7 +14,7 @@ function setup(role = 'buyer') {
     const callbacks = [];
     const notices = [];
     const context = vm.createContext({
-        state, disputeEvidenceBase64: null, document: { getElementById: el },
+        state, isFirebaseEnabled: false, disputeEvidenceBase64: null, document: { getElementById: el },
         validateImageFile: () => true,
         resizeBase64ImageFromFile: (file, done, failed) => callbacks.push({ done, failed }),
         hasAdminUiAccess: () => false, showToast: (...args) => notices.push(args), alert() {}, openKycModal() {}
