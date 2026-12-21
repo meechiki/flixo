@@ -1262,7 +1262,7 @@ function listenToActiveChatMessages(roomId) {
         .onSnapshot(snapshot => {
             let msgs = [];
             snapshot.forEach(doc => {
-                msgs.push(doc.data());
+                msgs.push({ ...doc.data(), id: doc.id });
             });
             state.activeRoomMessages = msgs;
             renderActiveChatMessagesUI();
@@ -2277,8 +2277,8 @@ function renderActiveChatMessagesUI() {
                                 <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR(decodeURIComponent('${encodedRoomId}'), ${proposalPrice})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจชำระเงินจากผู้ให้บริการ"' : ''}>
                                     <i class="fa-solid fa-qrcode"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระ' : 'ดูการชำระเงินจำลอง'}
                                 </button>
-                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal(decodeURIComponent('${encodedRoomId}'), ${msgTs})" title="ปฏิเสธข้อเสนอนี้">
-                                    <i class="fa-solid fa-xmark"></i> ปฏิเสธ
+                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal(decodeURIComponent('${encodedRoomId}'), ${msgTs})" title="ปฏิเสธข้อเสนอนี้" ${proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'disabled' : ''}>
+                                    <i class="fa-solid fa-xmark"></i> ${proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'กำลังปฏิเสธ…' : 'ปฏิเสธ'}
                                 </button>
                             </div>
                             ` : `<div class="alert-box alert-warning mt-5" style="justify-content:center;flex-direction:column;text-align:center;gap:4px;padding:8px 12px;">
@@ -3826,20 +3826,16 @@ function toggleArchivedDisputes() {
     renderAdminPanel();
 }
 
-function rejectProposal(roomId, msgTimestamp) {
+let proposalRejectingKey = null;
+async function rejectProposal(roomId, msgTimestamp) {
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room) return;
-    
-    // Close payment QR modal if it's open
-    closeModal('modal-qr-pay');
-    
-    // Find proposal by clientTimestamp (more reliable than array index)
+    if (!room || roomId !== state.activeRoomId || room.buyerId !== state.loggedInUser?.id) return;
+    if (room.escrowStatus !== 'none' || room.status === 'closed' || state.closedRooms.includes(roomId)) return;
+    const rejectKey = `${roomId}:${msgTimestamp}`;
+    if (proposalRejectingKey === rejectKey) return;
     const msgs = isFirebaseEnabled ? state.activeRoomMessages : room.messages;
     const targetMsg = msgs.find(m => m.isProposal && m.clientTimestamp === msgTimestamp);
-    if (targetMsg && targetMsg.proposal) {
-        targetMsg.proposal.rejected = true;
-    }
-    
+    if (!targetMsg?.proposal || targetMsg.proposal.rejected) return;
     const rejectMsg = { 
         sender: 'system', 
         text: '❌ ผู้ซื้อยกเลิกข้อเสนอราคานี้แล้ว กรุณาเจรจาและส่งข้อเสนอใหม่', 
@@ -3848,31 +3844,31 @@ function rejectProposal(roomId, msgTimestamp) {
         isSystem: true 
     };
     
-    if (isFirebaseEnabled && db) {
-        // Also mark rejected in Firestore - find and update the proposal message document
-        db.collection('rooms').doc(roomId).collection('messages')
-            .where('clientTimestamp', '==', msgTimestamp)
-            .get()
-            .then(snapshot => {
-                snapshot.forEach(doc => {
-                    doc.ref.update({
-                        'proposal.rejected': true
-                    });
-                });
-            })
-            .catch(err => console.error("Error updating rejected status in Firestore:", err));
-
-        db.collection('rooms').doc(roomId).collection('messages').add({ 
-            ...rejectMsg, 
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() 
-        });
-    } else {
-        room.messages.push(rejectMsg);
-        state.activeRoomMessages = room.messages;
-        // Re-render immediately so proposal card shows rejected state
-        renderActiveChatMessagesUI();
+    proposalRejectingKey = rejectKey;
+    renderActiveChatMessagesUI();
+    try {
+        if (isFirebaseEnabled) {
+            if (!db || !targetMsg.id) throw new Error('Proposal document unavailable');
+            const messages = db.collection('rooms').doc(roomId).collection('messages');
+            const batch = db.batch();
+            batch.update(messages.doc(targetMsg.id), { 'proposal.rejected': true });
+            batch.set(messages.doc(), { ...rejectMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
+            await batch.commit();
+        }
+        targetMsg.proposal.rejected = true;
+        if (!isFirebaseEnabled) {
+            room.messages.push(rejectMsg);
+            state.activeRoomMessages = room.messages;
+        }
+        closeModal('modal-qr-pay');
+        showToast('ปฏิเสธข้อเสนอแล้ว', 'success');
+    } catch (err) {
+        console.error('Rejecting proposal failed:', err);
+        showToast('ปฏิเสธข้อเสนอไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+    } finally {
+        proposalRejectingKey = null;
+        if (state.activeRoomId === roomId) renderActiveChatMessagesUI();
     }
-    showToast('✅ ยกเลิกข้อเสนอเรียบร้อยแล้ว', 'success');
 }
 
 // Compress any image file to tiny width/height (max 500px) and 0.6 quality JPEG to keep it under 30KB
