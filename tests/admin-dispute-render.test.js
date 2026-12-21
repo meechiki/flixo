@@ -52,7 +52,7 @@ test('late chat query cannot replace a newly selected dispute', async () => {
     let renders = 0;
     const state = { activeDisputeId: null, disputes: [{ id: 'first', roomId: 'room-1' }, { id: 'second', roomId: 'room-2' }] };
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, hasAdminUiAccess: () => true, updateViews: () => { renders++; },
+        state, isFirebaseEnabled: true, adminDisputeMessageRequest: 0, hasAdminUiAccess: () => true, updateViews: () => { renders++; },
         db: { collection: () => ({ doc: () => ({ collection: () => ({ orderBy: () => ({ get: () => new Promise(resolve => callbacks.push(resolve)) }) }) }) }) },
         console: { error() {} }
     });
@@ -65,4 +65,10 @@ test('late chat query cannot replace a newly selected dispute', async () => {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(state.adminDisputeMessages[0].text, 'current log');
     assert.equal(renders, 3);
+    vm.runInContext("adminSelectDispute('first')", context);
+    state.loggedInUser = { id: 'different-admin' };
+    callbacks[2]({ forEach: fn => fn({ data: () => ({ text: 'previous admin log' }) }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.adminDisputeMessages.length, 0);
+    assert.equal(renders, 4);
 });
