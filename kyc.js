@@ -59,6 +59,7 @@ async function refreshKycStatus() {
         kycState.serviceChecked = true;
     }
     const adminTab = document.getElementById('tab-admin');
+    if (!kycState.isAdmin && typeof listenToAdminDisputes === 'function') listenToAdminDisputes(false);
     if (adminTab) adminTab.style.display = kycState.isAdmin ? 'flex' : 'none';
     if (!kycState.isAdmin && state.activeTab === 'admin') changeAppTab('dashboard');
     if (state.loggedInUser) renderProfileKyc();

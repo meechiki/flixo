@@ -989,6 +989,11 @@ function resetSessionState() {
     state.loginStep = 'phone';
     state.rooms = [];
     state.activeRoomId = null;
+    state.activeRoomMessages = [];
+    state.disputes = [];
+    state.activeDisputeId = null;
+    state.adminDisputeMessages = [];
+    state.kycQueue = [];
     state.searchQuery = '';
     state.searchResult = null;
     state.archivedRooms = [];
@@ -1076,20 +1081,8 @@ function initRealtimeListeners() {
         });
             
         // KYC is accessed only through authenticated callable functions.
-        // 3. Listen to Admin Dispute Tickets List
-        activeUnsubscribers.disputes = db.collection('disputes')
-            .onSnapshot(snapshot => {
-                let list = [];
-                snapshot.forEach(doc => {
-                    const data = doc.data();
-                    data.id = doc.id;
-                    list.push(data);
-                });
-                state.disputes = list;
-                renderAdminPanel();
-
-                cleanupOldDisputes(list);
-            });
+        // Dispute evidence and callback details belong only in the admin queue.
+        listenToAdminDisputes(isAdmin);
 
         // 4. Spec 1.3.4.1: presence for the admin dashboard's online-user count.
         // Every user's client writes a `lastActiveAt` heartbeat (startPresenceHeartbeat);
@@ -1112,7 +1105,32 @@ function initRealtimeListeners() {
     }
 }
 
+let adminDisputeListenerRequest = 0;
+function listenToAdminDisputes(isAdmin) {
+    const request = ++adminDisputeListenerRequest;
+    if (activeUnsubscribers.disputes) {
+        activeUnsubscribers.disputes();
+        activeUnsubscribers.disputes = null;
+    }
+    state.disputes = [];
+    if (!isAdmin || !db) return;
+    activeUnsubscribers.disputes = db.collection('disputes').onSnapshot(snapshot => {
+        if (request !== adminDisputeListenerRequest || !hasAdminUiAccess()) return;
+        const list = [];
+        snapshot.forEach(doc => list.push({ ...doc.data(), id: doc.id }));
+        state.disputes = list;
+        renderAdminPanel();
+    }, err => {
+        if (request !== adminDisputeListenerRequest) return;
+        console.error('Admin disputes listener failed:', err);
+        state.disputes = [];
+        renderAdminPanel();
+    });
+}
+
 function unsubscribeAllListeners() {
+    adminDisputeListenerRequest++;
+    chatMessageListenerRequest++;
     for (let key in activeUnsubscribers) {
         if (activeUnsubscribers[key]) {
             activeUnsubscribers[key]();
@@ -1226,17 +1244,8 @@ function checkAutoReleaseEscrow(rooms) {
     // disputes and provider-controlled payout. Client timestamps prove none of these.
 }
 
-// Spec 1.3.5.3: dispute records are purged 90 days after they were resolved.
-const DISPUTE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-function cleanupOldDisputes(disputes) {
-    if (!isFirebaseEnabled || !db) return;
-    disputes.forEach(d => {
-        const isResolved = d.status === 'resolved_refunded' || d.status === 'resolved_released';
-        if (isResolved && d.resolvedAt && (Date.now() - d.resolvedAt) > DISPUTE_RETENTION_MS) {
-            db.collection('disputes').doc(d.id).delete().catch(err => console.warn('Dispute cleanup failed:', err));
-        }
-    });
-}
+// Retention needs a trusted server job and reviewed policy. Browsers never
+// delete dispute records based on local clocks or fields from a client snapshot.
 
 // Setup real-time listener for current chat room messages (using clientTimestamp to prevent local null timestamp bugs)
 let chatMessageListenerRequest = 0;

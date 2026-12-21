@@ -9,7 +9,7 @@ const code = kyc.slice(kyc.indexOf('async function refreshKycStatus()'), kyc.ind
 function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin' } = {}) {
     const adminTab = { style: { display: 'flex' } };
     const modal = { style: { display: 'none' } };
-    const calls = { tabs: [], queue: 0, profile: 0 };
+    const calls = { tabs: [], queue: 0, profile: 0, disputesClosed: 0 };
     const kycState = { generation: 0, status: 'approved', isAdmin: true, serviceChecked: true };
     const state = { loggedInUser: { id: 'user-1' }, activeTab };
     const context = vm.createContext({
@@ -18,7 +18,7 @@ function setup({ status = 'approved', claim = true, fail = false, activeTab = 'a
         auth: { currentUser: { getIdTokenResult: async () => ({ claims: { kycAdmin: claim } }) } },
         kycError: () => 'บริการขัดข้อง',
         document: { getElementById: id => id === 'tab-admin' ? adminTab : modal },
-        refreshKycQueue: () => calls.queue++, changeAppTab: tab => { calls.tabs.push(tab); state.activeTab = tab; },
+        refreshKycQueue: () => calls.queue++, listenToAdminDisputes: () => calls.disputesClosed++, changeAppTab: tab => { calls.tabs.push(tab); state.activeTab = tab; },
         renderProfileKyc: () => calls.profile++, renderKycStep() {}
     });
     vm.runInContext(code, context);
@@ -31,6 +31,7 @@ test('lost admin claim hides admin tab and returns to dashboard', async () => {
     assert.equal(env.kycState.isAdmin, false);
     assert.equal(env.adminTab.style.display, 'none');
     assert.deepEqual(env.calls.tabs, ['dashboard']);
+    assert.equal(env.calls.disputesClosed, 1);
 });
 
 test('KYC service error fails closed for admin and verification state', async () => {
@@ -40,6 +41,7 @@ test('KYC service error fails closed for admin and verification state', async ()
     assert.equal(env.kycState.status, 'unverified');
     assert.equal(env.adminTab.style.display, 'none');
     assert.deepEqual(env.calls.tabs, ['dashboard']);
+    assert.equal(env.calls.disputesClosed, 1);
     assert.equal(env.calls.profile, 1);
 });
 
