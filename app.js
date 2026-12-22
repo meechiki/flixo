@@ -2154,10 +2154,10 @@ function renderDealChatWindow() {
                     <div id="receipt-evidence-preview-wrap" style="display:none; margin-bottom:8px; text-align:center;">
                         <img id="receipt-evidence-preview-img" style="max-width:140px;max-height:140px;border-radius:8px;object-fit:cover;">
                     </div>
-                    <button class="btn-success btn-block" id="btn-confirm-receipt" onclick="triggerConfirmReceiptFlow('${activeRoom.id}')" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจยอดและโอนจากผู้ให้บริการ"' : ''}>
+                    <button class="btn-success btn-block" id="btn-confirm-receipt" onclick="triggerConfirmReceiptFlow(${inlineJsArgument(activeRoom.id)})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจยอดและโอนจากผู้ให้บริการ"' : ''}>
                         <i class="fa-solid fa-camera"></i> <span id="confirm-receipt-btn-label">${isFirebaseEnabled ? 'ยังไม่เปิดยืนยันรับสินค้า' : 'แนบภาพสินค้าและจบดีลจำลอง'}</span>
                     </button>
-                    <button class="btn-danger btn-block mt-8" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
+                    <button class="btn-danger btn-block mt-8" onclick="triggerOpenDisputeModal(${inlineJsArgument(activeRoom.id)})" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
                         <i class="fa-solid fa-triangle-exclamation"></i> แจ้งโดนโกง (เปิดข้อพิพาท)
                     </button>
                 `;
@@ -2196,7 +2196,7 @@ function renderDealChatWindow() {
                 if (sellerActionContainer) {
                     sellerActionContainer.innerHTML = `
                         ${isFirebaseEnabled ? '<div class="alert-box alert-warning">ยังแจ้งจัดส่งไม่ได้: ไม่มีการยืนยันรับชำระจากผู้ให้บริการ</div>' : ''}
-                        <button class="btn-danger btn-block" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
+                        <button class="btn-danger btn-block" onclick="triggerOpenDisputeModal(${inlineJsArgument(activeRoom.id)})" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
                             <i class="fa-solid fa-triangle-exclamation"></i> แจ้งโดนโกง (เปิดข้อพิพาท)
                         </button>
                     `;
