@@ -171,3 +171,19 @@ test('late write removes only the saved draft that was actually sent', async () 
     await sending;
     assert.equal(env.context.chatDrafts.has('seller:room-1'), false);
 });
+
+test('another room explains pending send and becomes available after completion', async () => {
+    const env = setup({ role: 'buyer', deferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    env.state.rooms.push({ id: 'room-2', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none' });
+    env.state.activeRoomId = 'room-2';
+    env.input.value = 'message for second room';
+    await vm.runInContext('sendDealMessage()', env.context);
+    assert.equal(env.writes(), 1);
+    assert.match(env.notices[0][0], /กำลังส่งข้อความก่อนหน้า/);
+    env.release();
+    await sending;
+    assert.equal(env.input.value, 'message for second room');
+    assert.equal(env.send.disabled, false);
+});

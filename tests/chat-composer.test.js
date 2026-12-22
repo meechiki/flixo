@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function applyChatComposerState('), app.indexOf('function renderDealChatWindow()'));
 
-function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', preparing = false, bellPending = false }) {
+function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', preparing = false, bellPending = false, sendingRoom = null }) {
     const elements = new Map();
     const el = id => {
         if (!elements.has(id)) elements.set(id, { disabled: false, placeholder: '', value: 'draft', textContent: '' });
@@ -19,7 +19,9 @@ function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', p
         document: { getElementById: el, querySelector: () => send },
         localStorage: { getItem: candidate => candidate === key ? String(bannedUntil) : null },
         Date: { now: () => 1000 }, state: { closedRooms: closed ? [room.id] : [] }, chatImagePreparingKey: preparing ? `${role}:${room.id}` : null,
-        bellSendingKey: bellPending ? `${role}:${room.id}` : null
+        bellSendingKey: bellPending ? `${role}:${room.id}` : null,
+        chatMessageSending: !!sendingRoom,
+        chatMessageSendingKey: sendingRoom ? `${role}:${sendingRoom}` : null
     });
     vm.runInContext(code, context);
     vm.runInContext(`applyChatComposerState(${JSON.stringify(room)}, '${role}')`, context);
@@ -71,4 +73,20 @@ test('another room does not inherit a pending bell button', () => {
     vm.runInContext(`applyChatComposerState(${JSON.stringify(room)}, 'buyer')`, context);
     assert.equal(el('btn-bell-notify').disabled, false);
     assert.match(el('btn-bell-notify').innerHTML, /fa-bell/);
+});
+
+test('sending in this room disables its composer and shows progress', () => {
+    const { el, send } = setup({ role: 'buyer', sendingRoom: 'room-1' });
+    assert.equal(el('active-chat-input').disabled, true);
+    assert.equal(el('btn-chat-img-upload').disabled, true);
+    assert.equal(send.disabled, true);
+    assert.match(el('chat-compose-status').textContent, /กำลังส่งข้อความ/);
+});
+
+test('sending in another room leaves typing available but disables send', () => {
+    const { el, send } = setup({ role: 'seller', sendingRoom: 'room-2' });
+    assert.equal(el('active-chat-input').disabled, false);
+    assert.equal(el('btn-chat-img-upload').disabled, false);
+    assert.equal(send.disabled, true);
+    assert.match(el('chat-compose-status').textContent, /อีกห้อง/);
 });

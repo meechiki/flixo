@@ -2054,16 +2054,18 @@ function applyChatComposerState(room, userId) {
     const isCompleted = room.escrowStatus === 'released' || room.status === 'closed' || state.closedRooms.includes(room.id);
     const disabled = isBanned || isCompleted;
     const preparingImage = chatImagePreparingKey === `${userId}:${room.id}`;
+    const sendingHere = chatMessageSendingKey === `${userId}:${room.id}`;
+    const sendingElsewhere = chatMessageSending && !sendingHere;
     const chatInput = document.getElementById('active-chat-input');
     const status = document.getElementById('chat-compose-status');
     const reason = isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : '';
     if (chatInput) {
-        chatInput.disabled = disabled;
+        chatInput.disabled = disabled || sendingHere;
         chatInput.placeholder = reason || 'พิมพ์ข้อความเจรจา...';
         if (disabled) chatInput.value = '';
     }
     const sendButton = document.querySelector('.chat-input-area button.btn-primary');
-    if (sendButton) sendButton.disabled = disabled || preparingImage;
+    if (sendButton) sendButton.disabled = disabled || preparingImage || chatMessageSending;
     const bellButton = document.getElementById('btn-bell-notify');
     if (bellButton) {
         const bellPending = bellSendingKey === `${userId}:${room.id}`;
@@ -2072,9 +2074,9 @@ function applyChatComposerState(room, userId) {
         bellButton.innerHTML = bellPending ? '<i class="fa-solid fa-spinner fa-spin"></i>' : '<i class="fa-solid fa-bell"></i>';
     }
     for (const element of [document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
-        if (element) element.disabled = disabled;
+        if (element) element.disabled = disabled || sendingHere;
     }
-    if (status) status.textContent = reason || (preparingImage ? 'กำลังเตรียมรูปภาพ…' : '');
+    if (status) status.textContent = reason || (sendingHere ? 'กำลังส่งข้อความ…' : sendingElsewhere ? 'กำลังส่งข้อความในอีกห้อง รอสักครู่' : preparingImage ? 'กำลังเตรียมรูปภาพ…' : '');
 }
 
 const chatDrafts = new Map();
@@ -2476,8 +2478,12 @@ function openFullImageModal(src) {
 }
 
 let chatMessageSending = false;
+let chatMessageSendingKey = null;
 async function sendDealMessage() {
-    if (chatMessageSending) return;
+    if (chatMessageSending) {
+        showToast('กำลังส่งข้อความก่อนหน้า กรุณารอสักครู่', 'info');
+        return;
+    }
     if (chatImagePreparingKey === `${state.loggedInUser?.id}:${state.activeRoomId}`) {
         showToast('กำลังเตรียมรูปภาพ กรุณารอสักครู่', 'info');
         return;
@@ -2517,6 +2523,7 @@ async function sendDealMessage() {
 
     // Keep the draft and attachment until Firestore confirms the write.
     chatMessageSending = true;
+    chatMessageSendingKey = `${userId}:${activeRoom.id}`;
     const originalBtnHtml = sendBtn ? sendBtn.innerHTML : '';
     const status = document.getElementById('chat-compose-status');
     const imageButton = document.getElementById('btn-chat-img-upload');
@@ -2575,10 +2582,11 @@ async function sendDealMessage() {
         sendFailed = true;
     } finally {
         chatMessageSending = false;
+        chatMessageSendingKey = null;
         if (sendBtn) sendBtn.innerHTML = originalBtnHtml;
+        const visibleRoom = state.rooms.find(r => r.id === state.activeRoomId);
+        if (visibleRoom && state.loggedInUser) applyChatComposerState(visibleRoom, state.loggedInUser.id);
         if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser) {
-            const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
-            if (currentRoom) applyChatComposerState(currentRoom, userId);
             if (sendFailed && status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';
         }
     }
