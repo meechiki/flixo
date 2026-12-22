@@ -1872,20 +1872,30 @@ function togglePinRoom(roomId) {
 
 function toggleArchiveRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+    const room = state.rooms.find(r => r.id === roomId);
+    if (!room) {
+        showToast('ไม่พบดีลนี้แล้ว กรุณาโหลดรายการใหม่', 'warning');
+        return;
+    }
     const idx = state.archivedRooms.indexOf(roomId);
     if (idx > -1) {
-        // Restore from archive: remove from archive list, switch to normal view
         state.archivedRooms.splice(idx, 1);
         state.showArchived = false;
-        // Set active room first so renderDealChatWindow can find it
-        state.activeRoomId = roomId;
-        renderDealsSidebar();
-        // Trigger full render including input area
-        listenToActiveChatMessages(roomId);
-        showToast('นำดีลกลับมาเรียบร้อยแล้ว ✔ สามารถส่งข้อความได้ตามปกติ', 'success');
+        selectRoom(roomId);
+        const completed = room.status === 'closed' || room.escrowStatus === 'released' || state.closedRooms.includes(roomId);
+        showToast(completed ? 'นำดีลกลับมาแล้ว ดูประวัติแชทได้ แต่ส่งข้อความเพิ่มไม่ได้' : 'นำดีลกลับมาแล้ว เปิดแชทต่อได้', 'success');
     } else {
         state.archivedRooms.push(roomId);
-        if (state.activeRoomId === roomId) state.activeRoomId = null;
+        if (state.activeRoomId === roomId) {
+            state.activeRoomId = null;
+            state.activeRoomMessages = [];
+            chatMessageListenerRequest++;
+            if (activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+            }
+            showMobileDealList();
+        }
         renderDealsSidebar();
         updateViews();
         showToast('เก็บดีลเรียบร้อยแล้ว (ประวัติแชทยังคงอยู่)', 'success');
