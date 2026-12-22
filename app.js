@@ -1673,6 +1673,13 @@ function renderDealsSidebar() {
         if (state.deletedRooms && state.deletedRooms.includes(r.id)) return false;
         return state.showArchived ? state.archivedRooms.includes(r.id) : !state.archivedRooms.includes(r.id);
     });
+    // The nav badge counts current deals even while the archived list is open.
+    // Keep it aligned with the rooms that can appear in the current-deals list.
+    if (badgeCount) {
+        badgeCount.textContent = String(state.rooms.filter(r =>
+            !state.deletedRooms.includes(r.id) && !state.archivedRooms.includes(r.id)
+        ).length);
+    }
     
     // Sort: pinned first
     visibleRooms.sort((a, b) => {
