@@ -2487,7 +2487,8 @@ async function sendDealMessage() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     const sessionUser = state.loggedInUser;
     
-    const text = input ? input.value.trim() : '';
+    const draftText = input ? input.value : '';
+    const text = draftText.trim();
     const pendingImage = window.pendingChatImageBase64 || null;
     
     if (!activeRoom || (!text && !pendingImage) || !sessionUser) return;
@@ -2562,18 +2563,20 @@ async function sendDealMessage() {
             renderActiveChatMessagesUI();
             setTimeout(() => handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ'), 1500);
         }
-        if (state.activeRoomId === activeRoom.id && state.loggedInUser?.id === userId) {
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser && input?.value === draftText && window.pendingChatImageBase64 === pendingImage) {
             if (input) input.value = '';
             removeChatPendingImage();
         }
-        chatDrafts.delete(`${userId}:${activeRoom.id}`);
+        const draftKey = `${userId}:${activeRoom.id}`;
+        const storedDraft = chatDrafts.get(draftKey);
+        if (storedDraft?.text === draftText && storedDraft.image === pendingImage) chatDrafts.delete(draftKey);
     } catch (err) {
         console.error('Sending message failed:', err);
         sendFailed = true;
     } finally {
         chatMessageSending = false;
         if (sendBtn) sendBtn.innerHTML = originalBtnHtml;
-        if (state.activeRoomId === activeRoom.id && state.loggedInUser?.id === userId) {
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser) {
             const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
             if (currentRoom) applyChatComposerState(currentRoom, userId);
             if (sendFailed && status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';

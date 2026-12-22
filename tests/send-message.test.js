@@ -134,3 +134,40 @@ test('room participation revoked during message check cancels the write', async 
     assert.equal(env.writes(), 0);
     assert.match(env.notices[0][0], /ไม่มีสิทธิ์/);
 });
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: late write does not clear newer text or photo in the same room`, async () => {
+        const env = setup({ role, deferred: true });
+        const sending = vm.runInContext('sendDealMessage()', env.context);
+        await new Promise(resolve => setImmediate(resolve));
+        env.input.value = 'new draft';
+        env.context.window.pendingChatImageBase64 = 'new-image';
+        env.release();
+        await sending;
+        assert.equal(env.input.value, 'new draft');
+        assert.equal(env.context.window.pendingChatImageBase64, 'new-image');
+        assert.equal(env.writes(), 1);
+    });
+}
+
+test('late write preserves a newer saved draft for the original room', async () => {
+    const env = setup({ role: 'buyer', deferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    env.state.activeRoomId = 'room-2';
+    env.context.chatDrafts.set('buyer:room-1', { text: 'newer text', image: 'newer-image' });
+    env.release();
+    await sending;
+    assert.equal(env.context.chatDrafts.get('buyer:room-1').text, 'newer text');
+});
+
+test('late write removes only the saved draft that was actually sent', async () => {
+    const env = setup({ role: 'seller', deferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    env.state.activeRoomId = 'room-2';
+    env.context.chatDrafts.set('seller:room-1', { text: 'hello', image: 'image-data' });
+    env.release();
+    await sending;
+    assert.equal(env.context.chatDrafts.has('seller:room-1'), false);
+});
