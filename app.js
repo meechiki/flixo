@@ -3912,6 +3912,7 @@ let proposalRejectingKey = null;
 async function rejectProposal(roomId, msgTimestamp) {
     const room = state.rooms.find(r => r.id === roomId);
     if (!room || roomId !== state.activeRoomId || room.buyerId !== state.loggedInUser?.id) return;
+    const sessionUser = state.loggedInUser;
     if (room.escrowStatus !== 'none' || room.status === 'closed' || state.closedRooms.includes(roomId)) return;
     const rejectKey = `${roomId}:${msgTimestamp}`;
     if (proposalRejectingKey === rejectKey) return;
@@ -3937,6 +3938,7 @@ async function rejectProposal(roomId, msgTimestamp) {
             batch.set(messages.doc(), { ...rejectMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
             await batch.commit();
         }
+        if (state.loggedInUser !== sessionUser || state.activeRoomId !== roomId) return;
         targetMsg.proposal.rejected = true;
         if (!isFirebaseEnabled) {
             room.messages.push(rejectMsg);
@@ -3946,10 +3948,12 @@ async function rejectProposal(roomId, msgTimestamp) {
         showToast('ปฏิเสธข้อเสนอแล้ว', 'success');
     } catch (err) {
         console.error('Rejecting proposal failed:', err);
-        showToast('ปฏิเสธข้อเสนอไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
+            showToast('ปฏิเสธข้อเสนอไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+        }
     } finally {
-        proposalRejectingKey = null;
-        if (state.activeRoomId === roomId) renderActiveChatMessagesUI();
+        if (proposalRejectingKey === rejectKey) proposalRejectingKey = null;
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) renderActiveChatMessagesUI();
     }
 }
 
