@@ -46,12 +46,12 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.button.disabled, true);
         assert.match(env.button.title, /กำลังส่ง/);
         assert.equal(env.calls.writes, 1);
-        assert.equal(env.state.notifTimestamps['room-1'].length, 0);
+        assert.equal(env.state.notifTimestamps[`${role}:room-1`].length, 0);
         assert.equal(env.notices.length, 0);
         env.release();
         await pending;
         assert.equal(env.button.disabled, false);
-        assert.equal(env.state.notifTimestamps['room-1'].length, 1);
+        assert.equal(env.state.notifTimestamps[`${role}:room-1`].length, 1);
         assert.equal(env.calls.sounds, 1);
         assert.match(env.notices[0][0], /เหลืออีก 2 ครั้ง/);
     });
@@ -60,7 +60,7 @@ for (const role of ['buyer', 'seller']) {
 test('failed cloud write does not consume quota and gives retry feedback', async () => {
     const env = setup({ fail: true });
     await vm.runInContext('sendNotifBell()', env.context);
-    assert.equal(env.state.notifTimestamps['room-1'].length, 0);
+    assert.equal(env.state.notifTimestamps['buyer:room-1'].length, 0);
     assert.equal(env.calls.sounds, 0);
     assert.equal(env.button.disabled, false);
     assert.match(env.notices[0][0], /ลองอีกครั้ง/);
@@ -96,4 +96,18 @@ test('local demo sends only a local message', async () => {
     assert.equal(env.calls.writes, 0);
     assert.equal(env.state.activeRoomMessages.length, 1);
     assert.equal(env.calls.views, 1);
+});
+
+test('buyer and seller have independent bell quotas in the same room', async () => {
+    const env = setup();
+    for (let i = 0; i < 3; i++) await vm.runInContext('sendNotifBell()', env.context);
+    await vm.runInContext('sendNotifBell()', env.context);
+    assert.equal(env.calls.writes, 3);
+    assert.equal(env.state.notifTimestamps['buyer:room-1'].length, 3);
+
+    env.state.loggedInUser = { id: 'seller', name: 'seller' };
+    await vm.runInContext('sendNotifBell()', env.context);
+    assert.equal(env.calls.writes, 4);
+    assert.equal(env.state.notifTimestamps['seller:room-1'].length, 1);
+    assert.equal(env.state.notifTimestamps['buyer:room-1'].length, 3);
 });

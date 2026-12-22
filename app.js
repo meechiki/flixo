@@ -1957,6 +1957,7 @@ async function sendNotifBell() {
     if (!activeRoom || !sessionUser || ![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) return;
     const roomId = activeRoom.id;
     const sendKey = `${sessionUser.id}:${roomId}`;
+    const quotaKey = sendKey;
     if (bellSendingKey) return;
     const bannedUntil = Number(localStorage.getItem(`flixo_chat_banned_until_${sessionUser.id}_${roomId}`)) || 0;
     if (activeRoom.status === 'closed' || activeRoom.escrowStatus === 'released' || state.closedRooms.includes(roomId) || Date.now() < bannedUntil) {
@@ -1967,13 +1968,13 @@ async function sendNotifBell() {
     const windowMs = 2 * 60 * 1000; // 2 minutes
     const maxClicks = 3;
     
-    if (!state.notifTimestamps[roomId]) state.notifTimestamps[roomId] = [];
+    if (!state.notifTimestamps[quotaKey]) state.notifTimestamps[quotaKey] = [];
     
     // Remove timestamps older than 2 minutes
-    state.notifTimestamps[roomId] = state.notifTimestamps[roomId].filter(t => now - t < windowMs);
+    state.notifTimestamps[quotaKey] = state.notifTimestamps[quotaKey].filter(t => now - t < windowMs);
     
-    if (state.notifTimestamps[roomId].length >= maxClicks) {
-        const oldest = state.notifTimestamps[roomId][0];
+    if (state.notifTimestamps[quotaKey].length >= maxClicks) {
+        const oldest = state.notifTimestamps[quotaKey][0];
         const waitSec = Math.ceil((windowMs - (now - oldest)) / 1000);
         const waitMin = Math.ceil(waitSec / 60);
         showToast(`ส่งข้อความกระดิ่งได้สูงสุด 3 ครั้งแล้ว รอ ${waitSec < 60 ? waitSec + ' วินาที' : waitMin + ' นาที'}`, 'error');
@@ -2004,14 +2005,14 @@ async function sendNotifBell() {
             state.activeRoomMessages.push(bellMsg);
             updateViews();
         }
-        state.notifTimestamps[roomId].push(Date.now());
+        state.notifTimestamps[quotaKey].push(Date.now());
         if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
             playBellSound();
             if (btn) {
                 btn.classList.add('bell-ringing');
                 setTimeout(() => btn.classList.remove('bell-ringing'), 600);
             }
-            showToast(`ส่งข้อความกระดิ่งในแชทแล้ว เหลืออีก ${maxClicks - state.notifTimestamps[roomId].length} ครั้งใน 2 นาที`, 'success');
+            showToast(`ส่งข้อความกระดิ่งในแชทแล้ว เหลืออีก ${maxClicks - state.notifTimestamps[quotaKey].length} ครั้งใน 2 นาที`, 'success');
         }
     } catch (err) {
         console.error('Sending bell failed:', err);
