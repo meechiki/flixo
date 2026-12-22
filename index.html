@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FLIXO - C2C Trading & AI Dispute Platform</title>
-    <meta name="description" content="ระบบซื้อขายสินค้า C2C ปลอดภัยด้วยบัญชีตัวกลาง Escrow และการคัดกรองโดย AI">
+    <title>FLIXO - C2C Trading Prototype</title>
+    <meta name="description" content="เว็บต้นแบบซื้อขาย C2C พร้อมห้องดีลและการแจ้งข้อพิพาท การเงินและ AI ยังไม่เปิดใช้จริง">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -59,7 +59,7 @@
             <div class="login-brand">
                 <div class="login-logo"><i class="fa-solid fa-shield-halved"></i></div>
                 <h1>FLIXO</h1>
-                <p id="txt-brand-sub">ระบบซื้อขาย C2C ที่ปลอดภัยที่สุด<br>ด้วย Escrow &amp; AI Dispute</p>
+                <p id="txt-brand-sub">เว็บต้นแบบซื้อขาย C2C<br>การเงินและ AI ยังไม่เปิดใช้จริง</p>
             </div>
             <div class="login-art">
                 <div class="art-circles">
@@ -69,7 +69,7 @@
                 </div>
                 <div class="login-features">
                     <div class="feat-item"><i class="fa-solid fa-vault"></i><span id="txt-feat-escrow">บัญชีตัวกลาง Escrow</span></div>
-                    <div class="feat-item"><i class="fa-solid fa-robot"></i><span id="txt-feat-ai">AI คัดกรองข้อพิพาท</span></div>
+                    <div class="feat-item"><i class="fa-solid fa-robot"></i><span id="txt-feat-ai">ข้อพิพาทรอตรวจโดยผู้ดูแล</span></div>
                     <div class="feat-item"><i class="fa-solid fa-shield-halved"></i><span id="txt-feat-kyc">ยืนยันตัวตน e-KYC</span></div>
                 </div>
             </div>
@@ -583,7 +583,7 @@
                                 <div class="card-body">
                                     <div class="admin-table-container">
                                         <table class="admin-table">
-                                            <thead><tr><th>ห้องดีล</th><th>ผู้ร้องเรียน</th><th>มูลค่า</th><th>AI Priority</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
+                                            <thead><tr><th>ห้องดีล</th><th>ผู้ร้องเรียน</th><th>มูลค่า</th><th>ลำดับตรวจ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
                                             <tbody id="admin-dispute-tbody">
                                                 <tr><td colspan="6" class="text-center text-muted" style="padding: 30px;">ไม่มีตั๋วข้อพิพาท</td></tr>
                                             </tbody>
@@ -597,12 +597,12 @@
                         <div class="admin-right-col">
                             <div class="admin-panel-card sticky-card" id="admin-investigator-card">
                                 <div class="card-header border-coral">
-                                    <h3><i class="fa-solid fa-robot" style="color:var(--accent)"></i> Typhoon AI Investigator</h3>
+                                    <h3><i class="fa-solid fa-robot" style="color:var(--accent)"></i> ตรวจข้อพิพาทโดยผู้ดูแล</h3>
                                 </div>
                                 <div class="card-body" id="admin-investigator-content">
                                     <div class="ai-empty-state-wrap">
                                         <div class="ai-empty-icon"><i class="fa-solid fa-brain-circuit"></i></div>
-                                        <p>เลือกตั๋วข้อพิพาทในรายการด้านซ้าย เพื่อให้ AI สกัดข้อมูลและวิเคราะห์หลักฐานแชท</p>
+                                        <p>เลือกตั๋วข้อพิพาทเพื่อดูหลักฐานและบทสนทนา</p>
                                     </div>
                                 </div>
                             </div>
@@ -666,7 +666,7 @@
                     <button class="guide-tab-btn active" id="guide-tab-btn-intro" onclick="changeGuideTab('intro')">ระบบตัวกลาง</button>
                     <button class="guide-tab-btn" id="guide-tab-btn-buyer" onclick="changeGuideTab('buyer')">สำหรับผู้ซื้อ</button>
                     <button class="guide-tab-btn" id="guide-tab-btn-seller" onclick="changeGuideTab('seller')">สำหรับผู้ขาย</button>
-                    <button class="guide-tab-btn" id="guide-tab-btn-dispute" onclick="changeGuideTab('dispute')">ระบบระงับข้อพิพาท (AI)</button>
+                    <button class="guide-tab-btn" id="guide-tab-btn-dispute" onclick="changeGuideTab('dispute')">ระบบระงับข้อพิพาท</button>
                 </div>
                 
                 <!-- CONTENT: Introduction -->
@@ -680,7 +680,7 @@
                         <ul style="padding-left: 20px; color: var(--text-muted); display:flex; flex-direction:column; gap:4px;">
                             <li>ผู้ซื้อสบายใจ: โอนเงินแล้วมั่นใจว่าได้รับของแน่นอน หากไม่ได้รับสามารถดึงเงินคืนได้</li>
                             <li>ผู้ขายมั่นใจ: ระบบจะแจ้งเตือนทันทีเมื่อผู้ซื้อโอนเงินมาแล้ว การันตีว่ามีเงินอยู่จริงและรอโอนให้เมื่อจัดส่ง</li>
-                            <li>ความยุติธรรม: หากมีใครผิดสัญญา สามารถเรียกตรวจสอบข้อพิพาทผ่านแอดมินและ AI ได้ทันที</li>
+                            <li>ความยุติธรรม: หากมีใครผิดสัญญา สามารถเปิดข้อพิพาทเพื่อให้ผู้ดูแลตรวจหลักฐานได้</li>
                         </ul>
                     </div>
                 </div>
@@ -792,9 +792,9 @@
                 
                 <!-- CONTENT: AI & Dispute Guide -->
                 <div class="guide-tab-content" id="guide-content-dispute" style="display: none;">
-                    <h3 style="font-size: 15px; margin-bottom: 10px; color: var(--text-main);">⚖️ การป้องกันการโดนโกงและการพิจารณาโดย AI</h3>
+                    <h3 style="font-size: 15px; margin-bottom: 10px; color: var(--text-main);">⚖️ การแจ้งข้อพิพาทและตรวจหลักฐาน</h3>
                     <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.6; margin-bottom: 15px;">
-                        หากการตกลงเกิดปัญหา เช่น ผู้ขายรับเงินแล้วหายเงียบ, ส่งไอดีสลับมาให้, หรือผู้ซื้อได้รับสินค้าไปแล้วแต่จงใจไม่กดยอมรับเพื่อดึงเงินคืน ระบบจะมีมาตรการรองรับและวิเคราะห์หลักฐานความถูกต้องด้วย **Typhoon LLM AI**
+                        หากการตกลงมีปัญหา ผู้ซื้อหรือผู้ขายสามารถแจ้งข้อพิพาทพร้อมหลักฐานเพื่อให้ผู้ดูแลตรวจสอบได้ ระบบ AI ยังไม่เปิดใช้งานในเว็บต้นแบบ
                     </p>
                     <div class="guide-step-list">
                         <div class="guide-step-item">
@@ -807,15 +807,15 @@
                         <div class="guide-step-item">
                             <div class="guide-step-num"><i class="fa-solid fa-microchip"></i></div>
                             <div class="guide-step-text">
-                                <strong>การตรวจสอบพยานหลักฐานด้วย AI</strong>
-                                <p>AI จะเข้ามาตรวจสอบประวัติการคุยในแชท ดึงข้อความและรูปภาพขึ้นมาวิเคราะห์น้ำหนักความน่าจะเป็นของการโกง สรุปเหตุการณ์ที่แท้จริง และส่งคำตัดสินที่แนะนำให้ผู้ดูแลระบบ (Admin) ตรวจสอบอีกครั้งเพื่อความแม่นยำ</p>
+                                <strong>การตรวจสอบพยานหลักฐาน</strong>
+                                <p>ผู้ดูแลต้องอ่านคำร้อง บทสนทนา และรูปภาพหลักฐานด้วยตนเอง ยังไม่มีการวิเคราะห์ AI หรือคำแนะนำผลคดีอัตโนมัติ</p>
                             </div>
                         </div>
                         <div class="guide-step-item">
                             <div class="guide-step-num"><i class="fa-solid fa-rotate"></i></div>
                             <div class="guide-step-text">
                                 <strong>การโอนเงินคืน / ปล่อยยอด</strong>
-                                <p>เมื่อผู้ดูแลระบบตรวจสอบรายงานจาก AI และพยานหลักฐานเรียบร้อยแล้ว ยอดเงินที่กักไว้จะถูกโอนคืนให้ผู้ซื้อ (กรณีผู้ขายโกง) หรือปล่อยยอดให้ผู้ขาย (กรณีผู้ซื้อจงใจแกล้ง) ทันที</p>
+                                <p>การคืนหรือจ่ายเงินยังไม่เปิดใช้ ต้องมีผู้ให้บริการที่อนุมัติและการตรวจธุรกรรมจากเซิร์ฟเวอร์ก่อน</p>
                             </div>
                         </div>
                     </div>
@@ -1018,7 +1018,7 @@
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
                     <i class="fa-solid fa-vault"></i> 1. ระบบบัญชีตัวกลางกักเก็บเงิน (Escrow Vault)
                 </h4>
-                <p style="margin-bottom: 10px;">ผู้ซื้อชำระเงินค่าสินค้าผ่านคิวอาร์โค้ดกองกลาง ยอดเงินจะถูกกักเก็บชั่วคราวในระบบอย่างปลอดภัย และจะถูกปล่อยโอนเข้าบัญชีผู้ขายเมื่อผู้ซื้อกด "ยืนยันรับสินค้า" หรือเมื่อพ้นระยะเวลา 4 วันนับจากผู้ขายแจ้งเลขพัสดุจัดส่งโดยผู้ซื้อไม่ดำเนินการยืนยันหรือเปิดข้อพิพาท ระบบจะปล่อยเงินให้ผู้ขายโดยอัตโนมัติ</p>
+                <p style="margin-bottom: 10px;">เว็บต้นแบบยังไม่รับหรือกักเงินจริง การชำระและการปล่อยยอดเป็นข้อมูลจำลองเท่านั้น การนับ 4 วันและการโอนเงินต้องรอการยืนยันนำจ่ายและธุรกรรมจากผู้ให้บริการที่เซิร์ฟเวอร์</p>
 
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
                     <i class="fa-solid fa-ban"></i> 2. ข้อห้ามการโอนเงินชักชวนนอกระบบ (Anti-Scam Policy)
@@ -1028,7 +1028,7 @@
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
                     <i class="fa-solid fa-gavel"></i> 3. กระบวนการพิจารณาข้อพิพาท (Dispute Resolution)
                 </h4>
-                <p style="margin-bottom: 10px;">กรณีเกิดปัญหาไม่ได้รับสินค้าหรือสินค้าไม่ตรงปก ผู้ซื้อหรือผู้ขายสามารถกดเปิดข้อพิพาทเพื่อระงับเงินไว้ชั่วคราว พร้อมแนบหลักฐานประกอบ โดยระบบปัญญาประดิษฐ์ไต้ฝุ่น (Typhoon LLM) จะช่วยสรุปบทสนทนาและประเมินความน่าจะเป็นของกรณีเบื้องต้น <strong>ทั้งนี้ผลวิเคราะห์จาก AI เป็นเพียงข้อมูลประกอบการพิจารณาเท่านั้น การวินิจฉัยและตัดสินใจขั้นสุดท้าย ไม่ว่าจะเป็นการคืนเงินแก่ผู้ซื้อหรือปล่อยเงินแก่ผู้ขาย เป็นดุลยพินิจของผู้ดูแลระบบ (Admin) แต่เพียงผู้เดียว ไม่ใช่คำตัดสินที่มีผลผูกพันจาก AI</strong></p>
+                <p style="margin-bottom: 10px;">กรณีไม่ได้รับสินค้าหรือสินค้าไม่ตรงปก ผู้ซื้อหรือผู้ขายสามารถเปิดข้อพิพาทพร้อมแนบหลักฐานเพื่อให้ผู้ดูแลตรวจสอบได้ <strong>เว็บต้นแบบยังไม่มีการวิเคราะห์ด้วย AI และไม่มีการคืนหรือจ่ายเงินจริง</strong></p>
 
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
                     <i class="fa-solid fa-scale-balanced"></i> 4. สถานะของแพลตฟอร์ม (Role of the Platform)
@@ -1060,7 +1060,7 @@
                     <li style="margin-bottom: 6px;"><strong>ข้อมูลการยืนยันตัวตน (e-KYC):</strong> ชื่อ-นามสกุล, เลขประจำตัวประชาชน, ภาพถ่ายบัตรประชาชน และภาพถ่ายคู่กับบัตรประชาชน เพื่อยืนยันตัวตนก่อนเปิดการขายหรือยื่นคำร้องข้อพิพาท</li>
                     <li style="margin-bottom: 6px;"><strong>ข้อมูลติดต่อและบัญชี:</strong> เบอร์โทรศัพท์, อีเมล และโปรไฟล์ Google / Facebook</li>
                     <li style="margin-bottom: 6px;"><strong>ข้อมูลทางการเงิน:</strong> ชื่อธนาคาร, ชื่อบัญชี และเลขที่บัญชีธนาคารสำหรับรับเงินโอน</li>
-                    <li style="margin-bottom: 6px;"><strong>ข้อมูลการทำธุรกรรมและข้อพิพาท:</strong> ประวัติการสนทนาในห้องแชท, หลักฐานภาพประกอบข้อพิพาท และผลการวิเคราะห์จาก AI</li>
+                    <li style="margin-bottom: 6px;"><strong>ข้อมูลการทำธุรกรรมและข้อพิพาท:</strong> ประวัติการสนทนาในห้องแชทและหลักฐานภาพประกอบข้อพิพาท</li>
                 </ul>
 
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
@@ -1071,7 +1071,7 @@
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
                     <i class="fa-solid fa-robot"></i> 3. การเปิดเผยข้อมูลแก่บุคคลภายนอก
                 </h4>
-                <p style="margin-bottom: 10px;">ในกรณีมีการยื่นคำร้องข้อพิพาท ข้อความในห้องแชทและรายละเอียดคำร้องเรียนบางส่วนจะถูกส่งไปประมวลผลผ่านบริการปัญญาประดิษฐ์ไต้ฝุ่น (Typhoon Large Language Model API) ผ่านช่องทางที่มีการเข้ารหัสความปลอดภัย เพื่อสรุปใจความและช่วยประเมินน้ำหนักความน่าเชื่อถือของคำร้องเรียนเท่านั้น เราไม่เปิดเผย ขาย หรือให้เช่าข้อมูลส่วนบุคคลของท่านแก่บุคคลภายนอกเพื่อวัตถุประสงค์ทางการตลาดแต่อย่างใด</p>
+                <p style="margin-bottom: 10px;">เว็บต้นแบบไม่ส่งบทสนทนาหรือคำร้องไปยังบริการ AI ภายนอก ข้อมูลข้อพิพาทใช้สำหรับให้ผู้ดูแลตรวจสอบภายในระบบ</p>
 
                 <h4 style="font-size: 14px; margin-top: 15px; margin-bottom: 6px; color: var(--accent, #0284c7); display: flex; align-items: center; gap: 8px;">
                     <i class="fa-solid fa-lock"></i> 4. การเข้ารหัสและรักษาความปลอดภัย
@@ -1112,7 +1112,6 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
     <script src="app.js?v=74"></script>
     <script src="kyc-view.js?v=3"></script>

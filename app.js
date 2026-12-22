@@ -1,11 +1,7 @@
 /**
- * FLIXO - C2C Escrow & AI Dispute Filtering System
+ * FLIXO - C2C Escrow & Manual Dispute Reviewing System
  * Interactive Simulator Application Logic (v6 - Full Customizations)
  */
-
-// Legacy Typhoon prototype reads browser config; any value there is public.
-// Leave unset until AI calls move behind a trusted server endpoint.
-const TYPHOON_API_KEY = window.FLIXO_TYPHOON_API_KEY || "";
 
 // Escapes user-supplied text before it is interpolated into innerHTML, to prevent stored XSS
 // via chat messages / product proposals (e.g. <img onerror=...> in a message or product name).
@@ -372,9 +368,9 @@ const i18nDict = {
         pdpaAnd: " และ ",
         pdpaPolicy: "นโยบายความเป็นส่วนตัว (PDPA)",
         pdpaOf: " ของ FLIXO",
-        brandSub: "ระบบซื้อขาย C2C ที่ปลอดภัยที่สุด<br>ด้วย Escrow & AI Dispute",
+        brandSub: "เว็บต้นแบบซื้อขาย C2C<br>การเงินและ AI ยังไม่เปิดใช้จริง",
         featEscrow: "บัญชีตัวกลาง Escrow",
-        featAi: "AI คัดกรองข้อพิพาท",
+        featAi: "ข้อพิพาทรอตรวจโดยผู้ดูแล",
         featKyc: "ยืนยันตัวตน e-KYC",
         navHome: "หน้าหลัก",
         navChat: "ห้องแชท",
@@ -421,9 +417,9 @@ const i18nDict = {
         pdpaAnd: " and ",
         pdpaPolicy: "Privacy Policy (PDPA)",
         pdpaOf: "",
-        brandSub: "The most secure C2C trading platform<br>with Escrow & AI Dispute",
+        brandSub: "C2C trading prototype<br>Payments and AI are not live",
         featEscrow: "Escrow Vault Account",
-        featAi: "AI Dispute Filter",
+        featAi: "Manual Dispute Review",
         featKyc: "e-KYC Verification",
         navHome: "Dashboard",
         navChat: "Chat Rooms",
@@ -2521,7 +2517,7 @@ function handleAutoResponseSimulation(room, text) {
     const partnerId = isBuyer ? room.sellerId : room.buyerId;
     
     if (text.toLowerCase().includes('ช่วย') || text.toLowerCase().includes('บอท') || text.includes('bot')) {
-        simulateChatbotResponse(room, 'ระบบป้องกันภัยของ FLIXO ยินดีต้อนรับ! เมื่อผู้ซื้อโอนเงินกักเก็บสำเร็จ ระบบจะล็อกเงินและกักเก็บไว้ที่ตัวกลางจนกว่าคุณจะกดปล่อยเงินให้ผู้ขาย กรุณาตรวจสอบสิทธิ์อย่างละเอียดก่อนกดยืนยันปล่อยเงินนะครับ');
+        simulateChatbotResponse(room, 'ระบบป้องกันภัยของ FLIXO ยินดีต้อนรับ! นี่คือโหมดจำลอง ไม่มีการรับ กัก หรือปล่อยเงินจริง กรุณาตรวจสอบข้อมูลคู่ค้าและหลักฐานก่อนทำรายการ');
         return;
     }
     
@@ -2559,7 +2555,7 @@ function handleAutoResponseSimulation(room, text) {
 function simulateChatbotResponse(room, text) {
     const chatbotMsg = {
         sender: 'system_bot',
-        text: `🤖 [AI FLIXO Chatbot]: ${text}`,
+        text: `🤖 [ข้อความระบบจำลอง]: ${text}`,
         timestamp: getFormattedTime(),
         clientTimestamp: Date.now()
     };
@@ -3077,7 +3073,7 @@ async function submitDispute() {
     
     try {
         if (submitBtn) {
-            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังวิเคราะห์และส่งเรื่อง...';
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่งเรื่องให้ผู้ดูแล...';
             submitBtn.disabled = true;
         }
 
@@ -3131,7 +3127,7 @@ async function submitDispute() {
             return;
         }
         
-        // Simulate Typhoon AI Classification safely
+        // Queue for manual review without exposing chat or contact data to an AI API
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
         const aiAnalysis = await runAiDisputeClassification(messagesPool, reason, activeRoom.escrowAmount, category);
         if (state.loggedInUser?.id !== reporterId || state.activeRoomId !== activeRoom.id) return;
@@ -3213,7 +3209,7 @@ async function submitDispute() {
             
             activeRoom.messages.push({
                 sender: 'system',
-                text: `⚠️ เปิดตั๋วข้อพิพาท #${disputeId} โดย${reporterRole} [ปัญหา: ${getCategoryLabel(category)}] ล็อกยอดโอนชั่วคราวและส่งประวัติวิเคราะห์โดย Typhoon AI`,
+                text: `⚠️ เปิดตั๋วข้อพิพาท #${disputeId} โดย${reporterRole} [ปัญหา: ${getCategoryLabel(category)}] บันทึกข้อพิพาทเพื่อรอผู้ดูแลตรวจสอบ (ยังไม่มีผลวิเคราะห์ AI)`,
                 timestamp: getFormattedTime(),
                 clientTimestamp: Date.now(),
                 isSystem: true,
@@ -3255,101 +3251,17 @@ function getCategoryLabel(cat) {
     return labels[cat] || cat;
 }
 
+// Until a trusted server proxy and reviewed data handling exist, dispute
+// evidence stays in FLIXO. Do not send private chat or contact details to an
+// AI provider from the browser or manufacture a confidence score.
 async function runAiDisputeClassification(chatLogs, reason, amount, category) {
-    try {
-        const logs = chatLogs || [];
-        const logTexts = logs.map(m => {
-            if (!m) return '';
-            const imgTag = (m.imageBase64 || m.image) ? '[แนบรูปภาพในแชท] ' : '';
-            if (m.text && !m.isSystem) return imgTag + m.text;
-            if (imgTag && !m.isSystem) return imgTag;
-            if (m.proposal && m.proposal.name) return `[ส่งข้อเสนอสินค้า: ${m.proposal.name} ราคา ${m.proposal.price} บาท]`;
-            return '';
-        }).filter(t => t.length > 0);
-        
-        const chatHistoryStr = logTexts.join('\n');
-        
-        const prompt = `
-คุณคือผู้พิพากษาและผู้ไกล่เกลี่ยในระบบ Escrow การซื้อขายออนไลน์ (ชื่อแพลตฟอร์ม Flixo)
-หน้าที่ของคุณคือการอ่าน "ประวัติการแชท" ระหว่างผู้ซื้อและผู้ขาย และ "เหตุผลที่ร้องเรียน" เพื่อจัดหมวดหมู่และแนะนำแนวทางแก้ไขให้แอดมินพิจารณา
-
-ข้อมูลคดี:
-- หมวดหมู่ที่ผู้ใช้เลือก: ${category}
-- ยอดเงินกักเก็บ (Escrow Amount): ${amount} บาท
-- ข้อความร้องเรียน: "${reason}"
-- ประวัติการแชท:
-${chatHistoryStr ? chatHistoryStr : '(ไม่มีประวัติการแชท)'}
-
-กรุณาวิเคราะห์และตอบกลับมาเป็น JSON FORMAT เท่านั้น โดยมีโครงสร้างดังนี้:
-{
-  "priority": "HIGH" | "MEDIUM" | "LOW",
-  "verdict": "REFUND_BUYER" | "RELEASE_SELLER" | "MANUAL_REVIEW",
-  "confidence": "เปอร์เซ็นต์ความมั่นใจ เช่น 95%",
-  "summary": "คำบรรยายสรุปเหตุการณ์และคำแนะนำสั้นๆ (ภาษาไทย ไม่เกิน 3 บรรทัด)",
-  "classifications": {
-    "problem": "ประเภทปัญหา เช่น หลอกลวง, สินค้าไม่ตรงปก, ขอกู้คืนบัญชี",
-    "goods": "ประเภทสินค้า เช่น สินค้าดิจิทัล, สินค้ากายภาพ",
-    "tier": "ระดับความเสียหาย เช่น Medium (1k-10k THB)"
-  }
-}
-หากไม่มีประวัติแชท หรือข้อมูลไม่ชัดเจน ให้ตั้ง priority เป็น MANUAL_REVIEW และ confidence ต่ำๆ
-ตอบกลับเป็น JSON บริสุทธิ์ (ห้ามมี Markdown \`\`\`json ครอบ)`;
-
-        const response = await fetch('https://api.opentyphoon.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${TYPHOON_API_KEY}`
-            },
-            body: JSON.stringify({
-                model: 'typhoon-v2.5-30b-a3b-instruct',
-                messages: [
-                    { role: 'system', content: 'You are a JSON-only API that outputs valid JSON without markdown wrapping.' },
-                    { role: 'user', content: prompt }
-                ],
-                temperature: 0.1,
-                max_tokens: 500
-            })
-        });
-
-        if (!response.ok) {
-            throw new Error(`Typhoon API error! status: ${response.status}`);
-        }
-
-        const data = await response.json();
-        let content = data.choices[0].message.content.trim();
-        
-        // Strip markdown if it was returned despite instructions
-        if (content.startsWith('```json')) {
-            content = content.replace(/^```json\n/, '').replace(/\n```$/, '');
-        } else if (content.startsWith('```')) {
-            content = content.replace(/^```\n/, '').replace(/\n```$/, '');
-        }
-        
-        const aiResult = JSON.parse(content);
-        
-        return {
-            priority: aiResult.priority || 'MEDIUM',
-            verdict: aiResult.verdict || 'MANUAL_REVIEW',
-            confidence: aiResult.confidence || '50%',
-            summary: aiResult.summary || 'ไม่สามารถสรุปข้อมูลได้',
-            classifications: {
-                problem: aiResult.classifications?.problem || 'Unknown',
-                goods: aiResult.classifications?.goods || 'Unknown',
-                tier: aiResult.classifications?.tier || 'Unknown'
-            }
-        };
-
-    } catch (err) {
-        console.error("Error in runAiDisputeClassification:", err);
-        return {
-            priority: 'MEDIUM',
-            verdict: 'MANUAL_REVIEW',
-            confidence: '50%',
-            summary: 'เกิดข้อผิดพลาดในการเชื่อมต่อ Typhoon AI: ' + err.message,
-            classifications: { problem: 'API Error', goods: 'Unknown', tier: 'Unknown' }
-        };
-    }
+    return {
+        priority: 'UNREVIEWED',
+        verdict: 'MANUAL_REVIEW',
+        confidence: 'ยังไม่ประเมิน',
+        summary: 'รอผู้ดูแลตรวจสอบหลักฐานและบทสนทนา',
+        classifications: { problem: 'Unknown', goods: 'Unknown', tier: 'Unknown' }
+    };
 }
 
 // Modal helpers; real manual KYC is implemented in kyc.js.
@@ -3436,7 +3348,7 @@ function renderAdminPanel() {
                 let priorityBadge = '';
                 if (d.aiPriority === 'HIGH') priorityBadge = '<span class="badge bg-red animate-pulse">HIGH</span>';
                 else if (d.aiPriority === 'MEDIUM') priorityBadge = '<span class="badge text-warning">MEDIUM</span>';
-                else priorityBadge = '<span class="badge text-muted">LOW</span>';
+                else priorityBadge = '<span class="badge text-muted">รอตรวจ</span>';
                 
                 const roomShortId = d.roomId ? (d.roomId.length > 8 ? d.roomId.slice(0,6) : d.roomId) : 'N/A';
                 
@@ -3510,7 +3422,7 @@ function renderAdminInvestigatorCard() {
         card.innerHTML = `
             <div class="ai-empty-state-wrap">
                 <div class="ai-empty-icon"><i class="fa-solid fa-brain-circuit"></i></div>
-                <p>เลือกตั๋วข้อพิพาทในรายการด้านซ้าย เพื่อให้ AI สกัดข้อมูลและวิเคราะห์หลักฐานแชท</p>
+                <p>เลือกตั๋วข้อพิพาทเพื่อดูหลักฐานและบทสนทนา</p>
             </div>
         `;
         return;
@@ -3605,8 +3517,8 @@ function renderAdminInvestigatorCard() {
             <div class="ai-header-card">
                 <i class="fa-solid fa-microchip"></i>
                 <div>
-                    <strong>Typhoon LLM AI Analytics</strong>
-                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 1px;">จัดลำดับความสำคัญและคัดแยกประวัติหลักฐานอัตโนมัติ</div>
+                    <strong>ข้อมูลประกอบการตรวจข้อพิพาท</strong>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 1px;">ข้อมูลที่ผู้ใช้ส่งมา ยังไม่ผ่านการวิเคราะห์ AI</div>
                 </div>
             </div>
             
@@ -3635,8 +3547,8 @@ function renderAdminInvestigatorCard() {
             <!-- AI Verdict Recommendation -->
             <div class="ai-verdict-card ${verdictClass}">
                 <div class="ai-verdict-header">
-                    <span><i class="fa-solid fa-gavel"></i> ผลวิเคราะห์ Typhoon LLM</span>
-                    <span>ความน่าเชื่อถือ ${escapeHtml(confidenceVal)}</span>
+                    <span><i class="fa-solid fa-gavel"></i> สถานะการพิจารณา</span>
+                    <span>ผลประเมิน ${escapeHtml(confidenceVal)}</span>
                 </div>
                 <div class="ai-verdict-main">${verdictText}</div>
             </div>
@@ -4206,47 +4118,11 @@ function updateProposalUI() {
         sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท';
     }
 }
+// This local check only catches listed phrases. Server-side moderation is
+// required before it can enforce a platform-wide chat policy.
 async function checkMessageFilter(text) {
     const regexPattern = /โอนนอก|โอนตรง|โอนบัญชีตรง|นอกระบบ|ไม่ผ่านคนกลาง|โอนให้เลย|โอนก่อน|โอนวอเลทตรง|ควย|หี|สัส|สัตว์|เหี้ย|อีดอก|กะหรี่|หน้าหี|พ่องตาย|พ่อมึงตาย|แม่มึงตาย|ควาย|สันดาน|แม่ง|เย็ด|ค\.ย|ค_ย|ห_ี|ส_ส|ตุ๊ด|แต๋ว|กระเทย|ขี้เรื้อน|ชั้นต่ำ|ต่ำตม|เจ๊ก|ลาว/i;
-    
-    if (regexPattern.test(text.replace(/\s+/g, ''))) {
-        return false;
-    }
-    
-    try {
-        const response = await fetch('https://api.opentyphoon.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${TYPHOON_API_KEY}`
-            },
-            body: JSON.stringify({
-                model: 'typhoon-v2.5-30b-a3b-instruct',
-                messages: [
-                    {
-                        role: 'system',
-                        content: 'คุณคือระบบ AI ตรวจสอบข้อความแชท ให้ตอบกลับแค่คำว่า "CLEAN" หากข้อความนั้นปลอดภัย หรือ "REJECT" หากข้อความนั้นมีลักษณะ: 1. พยายามหลอกลวงหรือชวนซื้อขายนอกระบบ (เช่น ขอโอนตรง ไม่ผ่านเว็บ ขอเบอร์เพื่อโอน) 2. หยาบคายรุนแรง 3. เหยียดเพศ ชนชั้น หรือเชื้อชาติ ห้ามอธิบายเหตุผล ให้ตอบแค่ CLEAN หรือ REJECT เท่านั้น'
-                    },
-                    {
-                        role: 'user',
-                        content: text
-                    }
-                ],
-                temperature: 0.1,
-                max_tokens: 5
-            })
-        });
-        
-        if (response.ok) {
-            const data = await response.json();
-            const result = data.choices[0].message.content.trim().toUpperCase();
-            return result.includes('CLEAN');
-        }
-    } catch (err) {
-        console.error('Typhoon API Error:', err);
-        return true; 
-    }
-    return true;
+    return !regexPattern.test(String(text || '').replace(/\s+/g, ''));
 }
 
 // Spec 1.3.1.2.3: 5 warnings locks THIS chat room for 15 minutes (roomId is
