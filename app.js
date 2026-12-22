@@ -2422,6 +2422,9 @@ let chatImagePreparingKey = null;
 function handleChatImageSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
+    // Choosing a replacement invalidates any older resize callback and removes
+    // the old attachment, including when the new file fails validation.
+    removeChatPendingImage();
     if (!validateImageFile(file)) return;
     const roomId = state.activeRoomId;
     const userId = state.loggedInUser?.id;
@@ -2460,7 +2463,7 @@ function removeChatPendingImage() {
     if (previewBar) previewBar.style.display = 'none';
     if (fileInput) fileInput.value = '';
     const room = state.rooms.find(r => r.id === state.activeRoomId);
-    if (room && !chatMessageSending) applyChatComposerState(room, state.loggedInUser.id);
+    if (room && !chatMessageSending && state.loggedInUser) applyChatComposerState(room, state.loggedInUser.id);
 }
 
 function openFullImageModal(src) {

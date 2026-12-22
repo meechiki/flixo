@@ -36,6 +36,26 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.context.window.pendingChatImageBase64, null);
         assert.equal(env.el('chat-img-preview-bar').style.display, 'none');
     });
+
+    test(`${role}: invalid replacement clears the old attachment`, () => {
+        const env = setup(role);
+        env.choose('old.png');
+        env.callbacks[0]('old-image');
+        assert.equal(env.context.window.pendingChatImageBase64, 'old-image');
+        vm.runInContext("handleChatImageSelect({ target: { files: [{ name: 'invalid.jpg', type: 'image/jpeg', size: 100 }] } })", env.context);
+        assert.equal(env.context.window.pendingChatImageBase64, null);
+        assert.equal(env.el('chat-img-preview-bar').style.display, 'none');
+        assert.equal(env.callbacks.length, 1);
+    });
+
+    test(`${role}: invalid replacement cancels a pending old resize`, () => {
+        const env = setup(role);
+        env.choose('old.png');
+        vm.runInContext("handleChatImageSelect({ target: { files: [{ name: 'invalid.jpg', type: 'image/jpeg', size: 100 }] } })", env.context);
+        env.callbacks[0]('old-image');
+        assert.equal(env.context.window.pendingChatImageBase64, null);
+        assert.equal(vm.runInContext('chatImagePreparingKey', env.context), null);
+    });
 }
 
 test('cancel and newer selection invalidate older resize callbacks', () => {
