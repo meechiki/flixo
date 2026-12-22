@@ -255,12 +255,12 @@
                                     <span style="color: var(--text-muted); font-size: 11.5px;" id="txt-step1-desc">นำ ID อีกฝ่ายมากดค้นหา แล้วเลือกบทบาทผู้ซื้อหรือผู้ขาย</span>
                                 </div>
                                 <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
-                                    <strong style="color: var(--text-main); display: block; margin-bottom: 2px;"><span style="color: var(--accent, #0284c7);">2.</span> <span id="txt-step2-title">โอนเงินเข้าตัวกลาง</span></strong>
-                                    <span style="color: var(--text-muted); font-size: 11.5px;" id="txt-step2-desc">ผู้ซื้อแสกน QR โอนเงินกักเก็บในระบบ Escrow ปลอดภัย 100%</span>
+                                    <strong style="color: var(--text-main); display: block; margin-bottom: 2px;"><span style="color: var(--accent, #0284c7);">2.</span> <span id="txt-step2-title">สร้างข้อเสนอในแชท</span></strong>
+                                    <span style="color: var(--text-muted); font-size: 11.5px;" id="txt-step2-desc">ผู้ขายส่งรายละเอียดและราคา ผู้ซื้อดูข้อเสนอได้ ยังไม่รับเงินจริง</span>
                                 </div>
                                 <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
-                                    <strong style="color: var(--text-main); display: block; margin-bottom: 2px;"><span style="color: var(--accent, #0284c7);">3.</span> <span id="txt-step3-title">ส่งมอบ &amp; รับเงิน</span></strong>
-                                    <span style="color: var(--text-muted); font-size: 11.5px;" id="txt-step3-desc">ส่งสินค้าในแชท เมื่อผู้ซื้อกดรับของ ระบบจะโอนเงินให้ผู้ขายทันที</span>
+                                    <strong style="color: var(--text-main); display: block; margin-bottom: 2px;"><span style="color: var(--accent, #0284c7);">3.</span> <span id="txt-step3-title">แจ้งข้อพิพาทเมื่อมีปัญหา</span></strong>
+                                    <span style="color: var(--text-muted); font-size: 11.5px;" id="txt-step3-desc">ผู้ซื้อและผู้ขายแจ้งข้อพิพาทพร้อมหลักฐานได้ การโอนเงินจริงยังไม่เปิดใช้</span>
                                 </div>
                             </div>
                         </div>
@@ -282,7 +282,7 @@
                                         <div class="btn-role-icon"><i class="fa-solid fa-shopping-bag"></i></div>
                                         <div class="btn-role-text">
                                             <strong id="txt-role-buyer">ฉันคือผู้ซื้อ</strong>
-                                            <span id="txt-role-buyer-desc">โอนเงินกักเก็บ Escrow</span>
+                                            <span id="txt-role-buyer-desc">ดูข้อเสนอและแชทกับผู้ขาย</span>
                                         </div>
                                     </button>
                                     <button class="role-btn role-btn-seller" onclick="initiateDeal('seller')">
@@ -409,7 +409,7 @@
                             <div class="escrow-compact-card" id="seller-escrow-info-card" style="display:none;">
                                 <div class="escrow-compact-row">
                                     <span class="escrow-compact-label">สถานะ :</span>
-                                    <span class="escrow-compact-val" id="seller-escrow-money-state">เงินเข้าระบบกองกลางเรียบร้อย</span>
+                                    <span class="escrow-compact-val" id="seller-escrow-money-state">ยังไม่มีการยืนยันรับชำระ</span>
                                 </div>
                                 <div class="escrow-compact-row">
                                     <span class="escrow-compact-label">ราคาสินค้า :</span>
@@ -541,7 +541,7 @@
                         </div>
                         <div class="summary-card card-green">
                             <div class="card-icon green"><i class="fa-solid fa-vault"></i></div>
-                            <div class="card-data"><h3 id="admin-stat-escrow">฿0</h3><p>เงินกักเก็บ Escrow</p></div>
+                            <div class="card-data"><h3 id="admin-stat-escrow">฿0</h3><p>ยอดดีล Hold (ยังไม่ยืนยันเงินจริง)</p></div>
                         </div>
                         <div class="summary-card card-amber">
                             <div class="card-icon yellow"><i class="fa-solid fa-passport"></i></div>

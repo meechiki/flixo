@@ -383,13 +383,13 @@ const i18nDict = {
         guideTitle: "<i class=\"fa-solid fa-rocket\"></i> วิธีการเริ่มต้นใช้งาน FLIXO",
         step1Title: "ค้นหา ID คู่สัญญา",
         step1Desc: "นำ ID อีกฝ่ายมากดค้นหา แล้วเลือกบทบาทผู้ซื้อหรือผู้ขาย",
-        step2Title: "โอนเงินเข้าตัวกลาง",
-        step2Desc: "ผู้ซื้อแสกน QR โอนเงินกักเก็บในระบบ Escrow ปลอดภัย 100%",
-        step3Title: "ส่งมอบ & รับเงิน",
-        step3Desc: "ส่งสินค้าในแชท เมื่อผู้ซื้อกดรับของ ระบบจะโอนเงินให้ผู้ขายทันที",
+        step2Title: "สร้างข้อเสนอในแชท",
+        step2Desc: "ผู้ขายส่งรายละเอียดและราคา ผู้ซื้อดูข้อเสนอได้ ยังไม่รับเงินจริง",
+        step3Title: "แจ้งข้อพิพาทเมื่อมีปัญหา",
+        step3Desc: "ผู้ซื้อและผู้ขายแจ้งข้อพิพาทพร้อมหลักฐานได้ การโอนเงินจริงยังไม่เปิดใช้",
         selectRole: "เลือกบทบาทของคุณในดีลนี้:",
         roleBuyer: "ฉันคือผู้ซื้อ",
-        roleBuyerDesc: "โอนเงินกักเก็บ Escrow",
+        roleBuyerDesc: "ดูข้อเสนอและแชทกับผู้ขาย",
         roleSeller: "ฉันคือผู้ขาย",
         roleSellerDesc: "ส่งใบเสนอราคา",
         profileInfoHead: "ข้อมูลส่วนตัว",
@@ -432,13 +432,13 @@ const i18nDict = {
         guideTitle: "<i class=\"fa-solid fa-rocket\"></i> How to Get Started with FLIXO",
         step1Title: "Search Partner ID",
         step1Desc: "Enter partner ID to search, then select Buyer or Seller role",
-        step2Title: "Deposit to Escrow",
-        step2Desc: "Buyer scans QR to deposit funds safely into Escrow vault",
-        step3Title: "Deliver & Payout",
-        step3Desc: "Deliver items in chat. Once Buyer confirms, payout is released",
+        step2Title: "Create an Offer in Chat",
+        step2Desc: "Seller sends a price proposal; real payments are unavailable",
+        step3Title: "Report a Dispute",
+        step3Desc: "Both parties can report a dispute; real payouts are unavailable",
         selectRole: "Select Your Role for This Deal:",
         roleBuyer: "I am the Buyer",
-        roleBuyerDesc: "Deposit funds into Escrow",
+        roleBuyerDesc: "Review offers and chat with seller",
         roleSeller: "I am the Seller",
         roleSellerDesc: "Create price proposal",
         profileInfoHead: "Profile Information",
@@ -2189,6 +2189,7 @@ function renderDealChatWindow() {
                 if (sellerMoneyState) sellerMoneyState.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}`;
                 if (sellerActionContainer) {
                     sellerActionContainer.innerHTML = `
+                        ${isFirebaseEnabled ? '<div class="alert-box alert-warning">ยังแจ้งจัดส่งไม่ได้: ไม่มีการยืนยันรับชำระจากผู้ให้บริการ</div>' : ''}
                         <button class="btn-danger btn-block" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
                             <i class="fa-solid fa-triangle-exclamation"></i> แจ้งโดนโกง (เปิดข้อพิพาท)
                         </button>
@@ -2212,7 +2213,7 @@ function renderDealChatWindow() {
         // Show tracking number form when buyer has paid and no tracking yet
         const trackingForm = document.getElementById('seller-tracking-form');
         if (trackingForm) {
-            trackingForm.style.display = (activeRoom.escrowStatus === 'held' && !activeRoom.trackingNumber) ? 'block' : 'none';
+            trackingForm.style.display = (!isFirebaseEnabled && activeRoom.escrowStatus === 'held' && !activeRoom.trackingNumber) ? 'block' : 'none';
         }
 
         // Hide product proposal form (ช่องสร้างสินค้า) after payment / active deal
@@ -3839,6 +3840,10 @@ function handleShipEvidenceSelect(event) {
 
 async function submitTrackingNumber() {
     if (trackingSubmitting) return;
+    if (isFirebaseEnabled) {
+        showToast('ยังแจ้งจัดส่งไม่ได้: ต้องยืนยันรับชำระจากผู้ให้บริการที่เซิร์ฟเวอร์ก่อน', 'warning');
+        return;
+    }
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
     const userId = state.loggedInUser?.id;
@@ -3852,7 +3857,7 @@ async function submitTrackingNumber() {
     if (!sellerShipEvidenceBase64 || sellerShipEvidenceKey !== `${userId}:${activeRoom.id}`) { showToast('📸 กรุณาแนบภาพสภาพสินค้าของดีลนี้ก่อนแจ้งจัดส่ง', 'error'); return; }
     const carrierLabels = { flash:'Flash Express', jt:'J&T Express', thpost:'ไปรษณีย์ไทย', kerry:'Kerry Express', dhl:'DHL', scg:'SCG Express', digital:'ส่งมอบดิจิทัล' };
     const carrierName = carrierLabels[carrier] || carrier;
-    const trackMsg = { sender: 'system', text: `📦 ผู้ขายแจ้งเลขพัสดุ | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}${isFirebaseEnabled ? ' | ยังไม่ได้ยืนยันสถานะนำจ่ายจากผู้ให้บริการ' : ' | โหมดจำลอง'}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
+    const trackMsg = { sender: 'system', text: `📦 [โหมดจำลอง] ผู้ขายแจ้งเลขพัสดุ | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
     // Post the seller's condition-before-shipping photo as a regular chat message
     // (sender = seller) so it renders inline and is retrievable as dispute evidence.
     const evidenceMsg = { sender: state.loggedInUser.id, text: '📸 ภาพสภาพสินค้าก่อนจัดส่ง', image: sellerShipEvidenceBase64, timestamp: getFormattedTime(), clientTimestamp: Date.now() + 1 };
@@ -3861,20 +3866,9 @@ async function submitTrackingNumber() {
     trackingSubmitting = true;
     if (button) { button.disabled = true; button.innerHTML = 'กำลังบันทึก…'; }
     try {
-        if (isFirebaseEnabled) {
-            if (!db) throw new Error('Firestore unavailable');
-            const roomRef = db.collection('rooms').doc(activeRoom.id);
-            const messages = roomRef.collection('messages');
-            const batch = db.batch();
-            batch.set(messages.doc(), { ...trackMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-            batch.set(messages.doc(), { ...evidenceMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-            batch.update(roomRef, { trackingNumber: number, trackingCarrier: carrier, trackingSubmittedAt: Date.now(), shipEvidenceImg: sellerShipEvidenceBase64 });
-            await batch.commit();
-        } else {
-            activeRoom.messages.push(trackMsg, evidenceMsg);
-            state.activeRoomMessages = activeRoom.messages;
-            renderActiveChatMessagesUI();
-        }
+        activeRoom.messages.push(trackMsg, evidenceMsg);
+        state.activeRoomMessages = activeRoom.messages;
+        renderActiveChatMessagesUI();
         activeRoom.trackingNumber = number;
         activeRoom.trackingCarrier = carrier;
         activeRoom.shipEvidenceImg = evidenceMsg.image;
