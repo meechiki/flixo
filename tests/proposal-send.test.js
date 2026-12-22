@@ -80,6 +80,41 @@ test('finishing an earlier room send does not clear the current room form', asyn
     assert.equal(env.el('prop-name').value, 'ร่างห้องใหม่');
 });
 
+test('account switch during proposal send keeps the new session form', async () => {
+    const env = setup({ deferred: true });
+    const sending = vm.runInContext('sendProductProposal()', env.context);
+    env.state.loggedInUser = { id: 'seller', kycStatus: 'verified' };
+    env.el('prop-name').value = 'ร่างบัญชีใหม่';
+    env.release();
+    await sending;
+    assert.equal(env.calls.commit, 1);
+    assert.equal(env.el('prop-name').value, 'ร่างบัญชีใหม่');
+    assert.equal(env.context.window.propImageBase64, 'data:image/jpeg;base64,aGVsbG8=');
+    assert.equal(env.notices.length, 0);
+});
+
+test('new photo selected during proposal send is not cleared by the old result', async () => {
+    const env = setup({ deferred: true });
+    const sending = vm.runInContext('sendProductProposal()', env.context);
+    env.context.window.propImageBase64 = 'data:image/jpeg;base64,bmV3';
+    env.el('prop-name').value = 'ร่างรูปใหม่';
+    env.release();
+    await sending;
+    assert.equal(env.calls.commit, 1);
+    assert.equal(env.el('prop-name').value, 'ร่างรูปใหม่');
+    assert.equal(env.context.window.propImageBase64, 'data:image/jpeg;base64,bmV3');
+});
+
+test('editing product details during upload preserves the newer draft', async () => {
+    const env = setup({ deferred: true });
+    const sending = vm.runInContext('sendProductProposal()', env.context);
+    env.el('prop-name').value = 'รายละเอียดที่แก้ใหม่';
+    env.release();
+    await sending;
+    assert.equal(env.el('prop-name').value, 'รายละเอียดที่แก้ใหม่');
+    assert.equal(env.context.window.propImageBase64, 'data:image/jpeg;base64,aGVsbG8=');
+});
+
 test('offer without a product photo is kept on the form', async () => {
     const env = setup();
     env.context.window.propImageBase64 = null;

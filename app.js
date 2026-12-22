@@ -2588,6 +2588,7 @@ async function sendProductProposal() {
     }
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
+    const sessionUser = state.loggedInUser;
     
     // ROLE CHECK: Only sellers can create product proposals
     const isSeller = activeRoom.sellerId === state.loggedInUser.id;
@@ -2624,6 +2625,7 @@ async function sendProductProposal() {
     const category = document.getElementById('prop-category') ? document.getElementById('prop-category').value : 'other';
     const imageBase64 = window.propImageBase64 || null;
     const desc = document.getElementById('prop-desc').value;
+    const priceText = document.getElementById('prop-price').value;
     
     if (!name || isNaN(price) || price <= 0) {
         showToast('❌ กรุณากรอกชื่อสินค้าและราคาให้ถูกต้อง', 'error');
@@ -2669,7 +2671,7 @@ async function sendProductProposal() {
                 isSystem: true
             });
             await batch.commit();
-            if (state.activeRoomId === activeRoom.id) {
+            if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
                 activeRoom.escrowAmount = price;
                 if (!state.activeRoomMessages.some(m => m.isProposal && m.clientTimestamp === proposalTimestamp)) {
                     state.activeRoomMessages.push({ sender: state.loggedInUser.id, isProposal: true, proposal, clientTimestamp: proposalTimestamp });
@@ -2695,8 +2697,15 @@ async function sendProductProposal() {
             });
             updateViews();
         }
-        showToast('ส่งใบเสนอราคาแล้ว', 'success');
-        if (state.activeRoomId === activeRoom.id) {
+        if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+            showToast('ส่งใบเสนอราคาแล้ว', 'success');
+        }
+        const formUnchanged = document.getElementById('prop-name').value === name &&
+            document.getElementById('prop-price').value === priceText &&
+            document.getElementById('prop-desc').value === desc &&
+            document.getElementById('prop-type').value === type &&
+            (document.getElementById('prop-category')?.value || 'other') === category;
+        if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id && window.propImageBase64 === imageBase64 && formUnchanged) {
             window.propImageBase64 = null;
             const previewWrap = document.getElementById('product-img-preview-wrap');
             const placeholder = document.getElementById('upload-placeholder');
@@ -2710,14 +2719,16 @@ async function sendProductProposal() {
         }
     } catch (err) {
         console.error('Sending proposal failed:', err);
-        showToast('ส่งใบเสนอราคาไม่สำเร็จ ข้อมูลยังอยู่ กรุณาลองอีกครั้ง', 'error');
+        if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+            showToast('ส่งใบเสนอราคาไม่สำเร็จ ข้อมูลยังอยู่ กรุณาลองอีกครั้ง', 'error');
+        }
     } finally {
         proposalSending = false;
-        if (sendBtn && !hasPendingProposal) {
+        if (sendBtn && state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id && !hasPendingProposal) {
             sendBtn.disabled = false;
             sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท';
         }
-        if (state.activeRoomId === activeRoom.id) updateProposalUI();
+        if (state.loggedInUser && state.activeRoomId) updateProposalUI();
     }
 }
 
