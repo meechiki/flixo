@@ -1933,11 +1933,19 @@ function playBellSound() {
     } catch(e) { console.warn('Audio not supported'); }
 }
 
-function sendNotifBell() {
+let bellSendingKey = null;
+async function sendNotifBell() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
-    if (!activeRoom) return;
-    
+    const sessionUser = state.loggedInUser;
+    if (!activeRoom || !sessionUser || ![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) return;
     const roomId = activeRoom.id;
+    const sendKey = `${sessionUser.id}:${roomId}`;
+    if (bellSendingKey) return;
+    const bannedUntil = Number(localStorage.getItem(`flixo_chat_banned_until_${sessionUser.id}_${roomId}`)) || 0;
+    if (activeRoom.status === 'closed' || activeRoom.escrowStatus === 'released' || state.closedRooms.includes(roomId) || Date.now() < bannedUntil) {
+        showToast('ห้องนี้ส่งสัญญาณไม่ได้ กรุณาตรวจสอบสถานะดีลหรือการระงับแชท', 'warning');
+        return;
+    }
     const now = Date.now();
     const windowMs = 2 * 60 * 1000; // 2 minutes
     const maxClicks = 3;
@@ -1951,41 +1959,54 @@ function sendNotifBell() {
         const oldest = state.notifTimestamps[roomId][0];
         const waitSec = Math.ceil((windowMs - (now - oldest)) / 1000);
         const waitMin = Math.ceil(waitSec / 60);
-        showToast(`❌ ส่งแจ้งเตือนได้สูงสุด 3 ครั้งแล้ว รอ ${waitSec < 60 ? waitSec + ' วินาที' : waitMin + ' นาที'}`, 'error');
+        showToast(`ส่งข้อความกระดิ่งได้สูงสุด 3 ครั้งแล้ว รอ ${waitSec < 60 ? waitSec + ' วินาที' : waitMin + ' นาที'}`, 'error');
         return;
     }
     
-    state.notifTimestamps[roomId].push(now);
-    const remaining = maxClicks - state.notifTimestamps[roomId].length;
-    
-    playBellSound();
-    // Simulate partner device receiving the alert sound
-    setTimeout(() => playBellSound(), 1500);
-    
     const bellMsg = {
         id: `bell-${now}`,
-        senderId: state.loggedInUser.id,
-        senderName: state.loggedInUser.name,
-        text: '🔔 ปิ๊น! แจ้งเตือนอีกฝ่ายว่าอยู่ในห้อง โปรดตอบกลับด้วย!',
+        senderId: sessionUser.id,
+        senderName: sessionUser.name,
+        text: '🔔 ขอให้อีกฝ่ายตอบกลับในแชท',
         timestamp: now,
         type: 'bell'
     };
     
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(roomId).collection('messages').add(bellMsg);
-    } else {
-        state.activeRoomMessages.push(bellMsg);
-        updateViews();
-    }
-    
-    // Animate bell button
     const btn = document.getElementById('btn-bell-notify');
+    bellSendingKey = sendKey;
     if (btn) {
-        btn.classList.add('bell-ringing');
-        setTimeout(() => btn.classList.remove('bell-ringing'), 600);
+        btn.disabled = true;
+        btn.title = 'กำลังส่งข้อความกระดิ่ง…';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
     }
-    
-    showToast(`ส่งสัญญาณแล้ว! เหลืออีก ${remaining} ครั้งใน 2 นาที`, 'success');
+    try {
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            await db.collection('rooms').doc(roomId).collection('messages').add(bellMsg);
+        } else {
+            state.activeRoomMessages.push(bellMsg);
+            updateViews();
+        }
+        state.notifTimestamps[roomId].push(Date.now());
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
+            playBellSound();
+            if (btn) {
+                btn.classList.add('bell-ringing');
+                setTimeout(() => btn.classList.remove('bell-ringing'), 600);
+            }
+            showToast(`ส่งข้อความกระดิ่งในแชทแล้ว เหลืออีก ${maxClicks - state.notifTimestamps[roomId].length} ครั้งใน 2 นาที`, 'success');
+        }
+    } catch (err) {
+        console.error('Sending bell failed:', err);
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
+            showToast('ส่งข้อความกระดิ่งไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+        }
+    } finally {
+        bellSendingKey = null;
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId && btn) {
+            applyChatComposerState(state.rooms.find(r => r.id === roomId) || activeRoom, sessionUser.id);
+        }
+    }
 }
 
 function selectRoom(id) {
@@ -2025,7 +2046,14 @@ function applyChatComposerState(room, userId) {
     }
     const sendButton = document.querySelector('.chat-input-area button.btn-primary');
     if (sendButton) sendButton.disabled = disabled || preparingImage;
-    for (const element of [document.getElementById('btn-bell-notify'), document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
+    const bellButton = document.getElementById('btn-bell-notify');
+    if (bellButton) {
+        const bellPending = bellSendingKey === `${userId}:${room.id}`;
+        bellButton.disabled = disabled || bellPending;
+        bellButton.title = bellPending ? 'กำลังส่งข้อความกระดิ่ง…' : 'ส่งข้อความกระดิ่งในแชท (3 ครั้ง/2 นาที)';
+        bellButton.innerHTML = bellPending ? '<i class="fa-solid fa-spinner fa-spin"></i>' : '<i class="fa-solid fa-bell"></i>';
+    }
+    for (const element of [document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
         if (element) element.disabled = disabled;
     }
     if (status) status.textContent = reason || (preparingImage ? 'กำลังเตรียมรูปภาพ…' : '');

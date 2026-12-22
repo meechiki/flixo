@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function applyChatComposerState('), app.indexOf('function renderDealChatWindow()'));
 
-function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', preparing = false }) {
+function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', preparing = false, bellPending = false }) {
     const elements = new Map();
     const el = id => {
         if (!elements.has(id)) elements.set(id, { disabled: false, placeholder: '', value: 'draft', textContent: '' });
@@ -18,7 +18,8 @@ function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', p
     const context = vm.createContext({
         document: { getElementById: el, querySelector: () => send },
         localStorage: { getItem: candidate => candidate === key ? String(bannedUntil) : null },
-        Date: { now: () => 1000 }, state: { closedRooms: closed ? [room.id] : [] }, chatImagePreparingKey: preparing ? `${role}:${room.id}` : null
+        Date: { now: () => 1000 }, state: { closedRooms: closed ? [room.id] : [] }, chatImagePreparingKey: preparing ? `${role}:${room.id}` : null,
+        bellSendingKey: bellPending ? `${role}:${room.id}` : null
     });
     vm.runInContext(code, context);
     vm.runInContext(`applyChatComposerState(${JSON.stringify(room)}, '${role}')`, context);
@@ -55,4 +56,19 @@ test('image preparation disables send and explains waiting state', () => {
     assert.equal(send.disabled, true);
     assert.equal(el('active-chat-input').disabled, false);
     assert.match(el('chat-compose-status').textContent, /กำลังเตรียมรูปภาพ/);
+});
+
+test('pending bell disables only bell, leaving chat text available', () => {
+    const { el, send } = setup({ role: 'seller', bellPending: true });
+    assert.equal(el('btn-bell-notify').disabled, true);
+    assert.equal(el('active-chat-input').disabled, false);
+    assert.equal(send.disabled, false);
+});
+
+test('another room does not inherit a pending bell button', () => {
+    const { el, context, room } = setup({ role: 'buyer' });
+    context.bellSendingKey = 'buyer:room-2';
+    vm.runInContext(`applyChatComposerState(${JSON.stringify(room)}, 'buyer')`, context);
+    assert.equal(el('btn-bell-notify').disabled, false);
+    assert.match(el('btn-bell-notify').innerHTML, /fa-bell/);
 });
