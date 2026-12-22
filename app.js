@@ -2485,18 +2485,23 @@ async function sendDealMessage() {
     const input = document.getElementById('active-chat-input');
     const sendBtn = document.querySelector('.chat-input-area button.btn-primary');
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
+    const sessionUser = state.loggedInUser;
     
     const text = input ? input.value.trim() : '';
     const pendingImage = window.pendingChatImageBase64 || null;
     
-    if (!activeRoom || (!text && !pendingImage)) return;
+    if (!activeRoom || (!text && !pendingImage) || !sessionUser) return;
+    if (![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้', 'error');
+        return;
+    }
     
     if (activeRoom.escrowStatus === 'released' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
         showToast('🔒 ดีลนี้เสร็จสมบูรณ์เรียบร้อยแล้ว ไม่สามารถส่งข้อความได้อีก', 'warning');
         return;
     }
     
-    const userId = state.loggedInUser.id;
+    const userId = sessionUser.id;
     // Spec 1.3.1.2.3: the lock applies to this specific chat room, not to the
     // user's chats in general — key it on (user, room) so an offending user
     // can still message their other, unrelated deals.
@@ -2528,9 +2533,13 @@ async function sendDealMessage() {
             if (state.loggedInUser?.id === userId && state.activeRoomId === activeRoom.id) handleChatWarning(activeRoom.id);
             return;
         }
-        if (state.loggedInUser?.id !== userId || state.activeRoomId !== activeRoom.id) return;
+        if (state.loggedInUser !== sessionUser || state.activeRoomId !== activeRoom.id) return;
         const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
-        if (!currentRoom || currentRoom.escrowStatus === 'released' || currentRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+        if (!currentRoom || ![currentRoom.buyerId, currentRoom.sellerId].includes(userId)) {
+            showToast('บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้', 'error');
+            return;
+        }
+        if (currentRoom.escrowStatus === 'released' || currentRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
             showToast('ดีลนี้ปิดแล้ว ส่งข้อความเพิ่มไม่ได้', 'warning');
             return;
         }

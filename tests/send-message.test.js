@@ -31,7 +31,7 @@ function setup({ role, fail = false, deferred = false, filterDeferred = false })
         getFormattedTime: () => 'now', showToast: (...args) => notices.push(args), console: { error() {} }, Date
     });
     vm.runInContext(code, context);
-    return { context, state, input, send, image, status, room, writes: () => writes, release, releaseFilter };
+    return { context, state, input, send, image, status, room, notices, writes: () => writes, release, releaseFilter };
 }
 
 for (const role of ['buyer', 'seller']) {
@@ -108,4 +108,29 @@ test('room snapshot replaced with a closed deal during message check cancels wri
     env.releaseFilter();
     await sending;
     assert.equal(env.writes(), 0);
+});
+
+test('nonparticipant cannot send by calling the chat handler directly', async () => {
+    const env = setup({ role: 'outsider' });
+    await vm.runInContext('sendDealMessage()', env.context);
+    assert.equal(env.writes(), 0);
+    assert.equal(env.input.value, 'hello');
+    assert.match(env.notices[0][0], /ไม่มีสิทธิ์/);
+});
+
+test('signed-out session cannot send by calling the chat handler directly', async () => {
+    const env = setup({ role: 'buyer' });
+    env.state.loggedInUser = null;
+    await vm.runInContext('sendDealMessage()', env.context);
+    assert.equal(env.writes(), 0);
+});
+
+test('room participation revoked during message check cancels the write', async () => {
+    const env = setup({ role: 'seller', filterDeferred: true });
+    const sending = vm.runInContext('sendDealMessage()', env.context);
+    env.state.rooms = [{ ...env.room, sellerId: 'other-seller' }];
+    env.releaseFilter();
+    await sending;
+    assert.equal(env.writes(), 0);
+    assert.match(env.notices[0][0], /ไม่มีสิทธิ์/);
 });
