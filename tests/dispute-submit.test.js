@@ -81,3 +81,21 @@ test('deal without held state cannot open a dispute', async () => {
     await vm.runInContext('submitDispute()', env.context);
     assert.equal(env.calls.commit, 0);
 });
+
+for (const change of ['room', 'account', 'evidence']) {
+    test(`${change} change during dispute upload preserves the current form`, async () => {
+        const env = setup({ deferred: true });
+        const sending = vm.runInContext('submitDispute()', env.context);
+        await new Promise(resolve => setImmediate(resolve));
+        if (change === 'room') env.state.activeRoomId = 'room-2';
+        else if (change === 'account') env.state.loggedInUser = { id: 'other' };
+        else env.context.disputeEvidenceBase64 = 'new-photo';
+        env.release();
+        await sending;
+        assert.equal(env.calls.commit, 1);
+        assert.equal(env.calls.close, 0);
+        assert.equal(env.el('dispute-reason').value, 'ไม่ได้รับสินค้า');
+        assert.equal(env.context.disputeEvidenceBase64, change === 'evidence' ? 'new-photo' : 'photo');
+        assert.equal(env.alerts.length, 0);
+    });
+}

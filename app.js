@@ -3091,6 +3091,7 @@ async function submitDispute() {
             return;
         }
         const reporterId = state.loggedInUser?.id;
+        const sessionUser = state.loggedInUser;
         if (activeRoom.buyerId !== reporterId && activeRoom.sellerId !== reporterId) {
             showToast('เฉพาะคู่ค้าในดีลนี้เท่านั้นที่เปิดข้อพิพาทได้', 'error');
             return;
@@ -3133,6 +3134,7 @@ async function submitDispute() {
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
             return;
         }
+        const submittedEvidence = disputeEvidenceBase64;
         
         // Queue for manual review without exposing chat or contact data to an AI API
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
@@ -3185,6 +3187,8 @@ async function submitDispute() {
                     escrowState: 'suspended'
                 });
                 await batch.commit();
+                if (state.loggedInUser !== sessionUser || state.activeRoomId !== activeRoom.id ||
+                    disputeFormRoomId !== activeRoom.id || disputeEvidenceBase64 !== submittedEvidence) return;
                 
                 // Clear dispute form and state ONLY after successful upload
                 closeModal('modal-dispute');
@@ -3198,7 +3202,9 @@ async function submitDispute() {
                 alert('ส่งเรื่องร้องเรียนสำเร็จแล้ว สถานะดีลเป็นข้อพิพาท ยังไม่ยืนยันยอดเงินจริง');
             } catch (err) {
                 console.error("Firebase dispute upload error:", err);
-                alert("❌ เกิดข้อผิดพลาดในการส่งข้อมูล: " + err.message + "\nกรุณาลองใหม่อีกครั้ง");
+                if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+                    alert("❌ เกิดข้อผิดพลาดในการส่งข้อมูล: " + err.message + "\nกรุณาลองใหม่อีกครั้ง");
+                }
             }
         } else {
             // Local fallback path
@@ -3232,7 +3238,7 @@ async function submitDispute() {
             const preview = document.getElementById('dispute-evidence-preview');
             if (preview) preview.style.display = 'none';
             
-            alert('ส่งเรื่องร้องเรียนสำเร็จ ปิดกั้นยอดโอนชั่วคราวและส่งตั๋วเข้าระบบแอดมินแล้ว');
+            alert('บันทึกข้อพิพาทในโหมดจำลองแล้ว ไม่มีการกักหรือโอนเงินจริง');
         }
     } catch (e) {
         console.error("Error in submitDispute:", e);
