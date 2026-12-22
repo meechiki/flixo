@@ -15,6 +15,12 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+// Build a quoted JavaScript argument inside a double-quoted HTML attribute.
+// JSON escaping protects the string literal; HTML escaping protects the tag.
+function inlineJsArgument(value) {
+    return escapeHtml(JSON.stringify(String(value)));
+}
+
 function safeChatImageSource(value) {
     return typeof value === 'string' && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : '';
 }
@@ -1717,17 +1723,17 @@ function renderDealsSidebar() {
         const customNickname = getPartnerNickname(room.id, partnerId);
         
         const titleText = customNickname 
-            ? `<span style="color:var(--primary); font-weight:700;">✏️ ${customNickname}</span> <span style="font-size:11px; opacity:0.75;">(${roleText})</span>`
-            : `ID ${partnerId || 'Unknown'} (${roleText})`;
+            ? `<span style="color:var(--primary); font-weight:700;">✏️ ${escapeHtml(customNickname)}</span> <span style="font-size:11px; opacity:0.75;">(${roleText})</span>`
+            : `ID ${escapeHtml(partnerId || 'Unknown')} (${roleText})`;
         
         const previewText = isEn ? '(Click to enter deal room)' : '(คลิกเพื่อเข้าห้องเจรจาสัญญาซื้อขาย)';
         
         html += `
-            <div class="chat-item ${isActive}" id="chat-item-${room.id}" onclick="selectRoom('${room.id}')">
+            <div class="chat-item ${isActive}" id="chat-item-${escapeHtml(room.id)}" onclick="selectRoom(${inlineJsArgument(room.id)})">
                 <div class="chat-item-header">
                     <span class="chat-item-title">${pinIcon}${titleText}</span>
                     <div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
-                        <button class="btn-deal-menu" onclick="openDealMenu(event,'${room.id}')" title="Option">
+                        <button class="btn-deal-menu" onclick="openDealMenu(event,${inlineJsArgument(room.id)})" title="Option">
                             <i class="fa-solid fa-ellipsis"></i>
                         </button>
                     </div>
@@ -1752,17 +1758,17 @@ function openDealMenu(e, roomId) {
     const menu = document.createElement('div');
     menu.className = 'deal-context-menu';
     menu.innerHTML = `
-        <div class="deal-menu-item" onclick="openRenamePartnerModal('${roomId}')">
+        <div class="deal-menu-item" onclick="openRenamePartnerModal(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-pen-to-square"></i> Rename
         </div>
-        <div class="deal-menu-item" onclick="togglePinRoom('${roomId}')">
+        <div class="deal-menu-item" onclick="togglePinRoom(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-thumbtack"></i> ${isPinned ? 'Unpin' : 'Pin'}
         </div>
-        <div class="deal-menu-item deal-menu-archive" onclick="toggleArchiveRoom('${roomId}')">
+        <div class="deal-menu-item deal-menu-archive" onclick="toggleArchiveRoom(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-box-archive"></i> ${isArchived ? 'Unarchive' : 'Archive'}
         </div>
         <div class="deal-menu-sep"></div>
-        <div class="deal-menu-item deal-menu-close" onclick="deleteRoom('${roomId}')">
+        <div class="deal-menu-item deal-menu-close" onclick="deleteRoom(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-trash"></i> Delete
         </div>
     `;
@@ -2103,11 +2109,11 @@ function renderDealChatWindow() {
     const customNickname = getPartnerNickname(activeRoom.id, partnerId);
     
     const displayPartnerTitle = customNickname 
-        ? `<span style="color:var(--primary); font-weight:700;">✏️ ${customNickname}</span> <span style="font-size:12px; font-weight:normal; color:var(--text-muted);">(ID: ${partnerId})</span>` 
-        : (partnerName || `ID ${partnerId}`);
+        ? `<span style="color:var(--primary); font-weight:700;">✏️ ${escapeHtml(customNickname)}</span> <span style="font-size:12px; font-weight:normal; color:var(--text-muted);">(ID: ${escapeHtml(partnerId)})</span>`
+        : escapeHtml(partnerName || `ID ${partnerId}`);
     
-    chatTitle.innerHTML = `Negotiation with ${displayPartnerTitle} <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-left:4px;vertical-align:middle;border-radius:50%;" onclick="openRenamePartnerModal('${activeRoom.id}')" title="เปลี่ยนชื่อตั้งเองสำหรับคู่ค้านี้ (เห็นเฉพาะคุณ)"><i class="fa-solid fa-pen-to-square"></i></button>`;
-    chatSubtitle.innerHTML = `Deal ID: <span id="deal-id-text" data-id="${activeRoom.id}">***</span> <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;margin-left:4px;" onclick="const el=document.getElementById('deal-id-text'); if(el.innerText==='***'){el.innerText=el.dataset.id; this.innerHTML='<i class=\\'fa-solid fa-eye-slash\\'></i>';}else{el.innerText='***'; this.innerHTML='<i class=\\'fa-solid fa-eye\\'></i>';}"><i class="fa-solid fa-eye"></i></button> | Buyer ID: ${activeRoom.buyerId}`;
+    chatTitle.innerHTML = `Negotiation with ${displayPartnerTitle} <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-left:4px;vertical-align:middle;border-radius:50%;" onclick="openRenamePartnerModal(${inlineJsArgument(activeRoom.id)})" title="เปลี่ยนชื่อตั้งเองสำหรับคู่ค้านี้ (เห็นเฉพาะคุณ)"><i class="fa-solid fa-pen-to-square"></i></button>`;
+    chatSubtitle.innerHTML = `Deal ID: <span id="deal-id-text" data-id="${escapeHtml(activeRoom.id)}">***</span> <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;margin-left:4px;" onclick="const el=document.getElementById('deal-id-text'); if(el.innerText==='***'){el.innerText=el.dataset.id; this.innerHTML='<i class=\\'fa-solid fa-eye-slash\\'></i>';}else{el.innerText='***'; this.innerHTML='<i class=\\'fa-solid fa-eye\\'></i>';}"><i class="fa-solid fa-eye"></i></button> | Buyer ID: ${escapeHtml(activeRoom.buyerId)}`;
     
     let escrowBadgeHtml = '';
     if (activeRoom.escrowStatus === 'held') {
