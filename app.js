@@ -1768,9 +1768,13 @@ function openDealMenu(e, roomId) {
             <i class="fa-solid fa-box-archive"></i> ${isArchived ? 'Unarchive' : 'Archive'}
         </div>
         <div class="deal-menu-sep"></div>
+        ${isFirebaseEnabled ? `
+        <div class="deal-menu-item deal-menu-close deal-menu-disabled" aria-disabled="true" title="ดีลและหลักฐานบนคลาวด์ต้องเก็บไว้ตรวจสอบ">
+            <i class="fa-solid fa-lock"></i> ลบดีลไม่ได้ (ข้อมูลบนคลาวด์)
+        </div>` : `
         <div class="deal-menu-item deal-menu-close" onclick="deleteRoom(${inlineJsArgument(roomId)})">
-            <i class="fa-solid fa-trash"></i> Delete
-        </div>
+            <i class="fa-solid fa-trash"></i> ลบดีลจำลอง
+        </div>`}
     `;
     
     const btn = e.currentTarget;
@@ -4030,13 +4034,18 @@ function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
 function deleteRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
 
+    if (isFirebaseEnabled) {
+        showToast('ลบดีลบนคลาวด์ไม่ได้: ต้องเก็บประวัติแชทและหลักฐานข้อพิพาทไว้ตรวจสอบ', 'warning');
+        return;
+    }
+
     const room = state.rooms.find(r => r.id === roomId);
     if (room && (room.escrowStatus === 'held' || room.escrowStatus === 'suspended')) {
         showToast('❌ ไม่สามารถลบดีลที่มีเงินกักเก็บอยู่ในระบบ Escrow ได้ กรุณาปล่อยเงินหรือแก้ไขข้อพิพาทให้เสร็จก่อน', 'error');
         return;
     }
 
-    if (confirm('คุณต้องการลบช่องแชทและดีลนี้แบบถาวรใช่หรือไม่?\n\n⚠️ คำเตือน: ประวัติการสนทนา รูปภาพ และความเคลื่อนไหว Escrow ทั้งหมดจะถูกลบออกจากฐานข้อมูลอย่างถาวรโดยไม่สามารถกู้คืนได้')) {
+    if (confirm('ลบดีลจำลองและแชทในเครื่องนี้ถาวรหรือไม่?\n\nประวัติข้อความและรูปภาพจำลองของดีลนี้จะกู้คืนไม่ได้')) {
         
         if (state.activeRoomId === roomId) {
             state.activeRoomId = null;
@@ -4063,51 +4072,12 @@ function deleteRoom(roomId) {
         state.closedRooms = state.closedRooms.filter(id => id !== roomId);
         state.deletedRooms = state.deletedRooms.filter(id => id !== roomId);
 
-        if (isFirebaseEnabled && db) {
-            showToast('⏳ กำลังลบข้อมูลแชทถาวร...', 'info');
-            
-            // 1. Delete messages subcollection
-            db.collection('rooms').doc(roomId).collection('messages').get()
-                .then(snapshot => {
-                    const batch = db.batch();
-                    snapshot.forEach(doc => {
-                        batch.delete(doc.ref);
-                    });
-                    return batch.commit();
-                })
-                .then(() => {
-                    // 2. Delete room document
-                    return db.collection('rooms').doc(roomId).delete();
-                })
-                .then(() => {
-                    // 3. Delete dispute document if any
-                    return db.collection('disputes').where('roomId', '==', roomId).get();
-                })
-                .then(snapshot => {
-                    const batch = db.batch();
-                    snapshot.forEach(doc => {
-                        batch.delete(doc.ref);
-                    });
-                    return batch.commit();
-                })
-                .then(() => {
-                    showToast('🗑 ลบข้อมูลดีลถาวรเรียบร้อยแล้ว', 'success');
-                    renderDealsSidebar();
-                    updateViews();
-                })
-                .catch(err => {
-                    console.error("Error deleting room from Firestore:", err);
-                    showToast('❌ ไม่สามารถลบข้อมูลในเซิร์ฟเวอร์ได้', 'error');
-                });
-        } else {
-            // Local fallback
-            state.rooms = state.rooms.filter(r => r.id !== roomId);
-            state.disputes = state.disputes.filter(d => d.roomId !== roomId);
-            
-            showToast('🗑 ลบข้อมูลดีลจำลองถาวรเรียบร้อยแล้ว', 'success');
-            renderDealsSidebar();
-            updateViews();
-        }
+        state.rooms = state.rooms.filter(r => r.id !== roomId);
+        state.disputes = state.disputes.filter(d => d.roomId !== roomId);
+
+        showToast('🗑 ลบข้อมูลดีลจำลองถาวรเรียบร้อยแล้ว', 'success');
+        renderDealsSidebar();
+        updateViews();
     }
 }
 

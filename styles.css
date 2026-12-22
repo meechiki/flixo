@@ -673,6 +673,9 @@ body:not(.dark-mode) .btn-show-archived:hover {
 .deal-menu-item.deal-menu-close { color: var(--success); }
 .deal-menu-item.deal-menu-close i { color: var(--success); }
 .deal-menu-item.deal-menu-disabled { opacity: 0.4; cursor: not-allowed; }
+.deal-menu-item.deal-menu-disabled:hover { background: transparent; }
+.deal-menu-item.deal-menu-close.deal-menu-disabled,
+.deal-menu-item.deal-menu-close.deal-menu-disabled i { color: var(--text-muted); }
 .deal-menu-sep { height: 1px; background: var(--border); margin: 6px 0; }
 
 /* Chat Container Blocks */
