@@ -6,6 +6,8 @@ const vm = require('node:vm');
 const kyc = fs.readFileSync('kyc.js', 'utf8');
 const code = kyc.slice(kyc.indexOf('async function refreshKycStatus()'), kyc.indexOf('function applyRealKycStatus()'));
 const reviewCode = kyc.slice(kyc.indexOf('async function openKycReview('), kyc.indexOf('async function adminResolveKyc('));
+const queueCode = kyc.slice(kyc.indexOf('async function refreshKycQueue('), kyc.indexOf('function renderKycQueue('));
+const resolveCode = kyc.slice(kyc.indexOf('async function adminResolveKyc('));
 
 function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin', initialAdmin = true, reviewOpen = false } = {}) {
     const adminTab = { style: { display: 'flex' } };
@@ -95,4 +97,51 @@ test('late evidence response cannot reopen a review after admin access is revoke
     assert.equal(opened, 0);
     assert.equal(kycState.requestId, null);
     assert.equal(el('kyc-evidence-name').textContent, '');
+});
+
+test('late KYC queue response cannot restore private requests after admin access is revoked', async () => {
+    let finish;
+    let rendered = 0;
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, cursor: null };
+    const state = { kycQueue: [] };
+    const context = vm.createContext({
+        kycState, state, kycCall: () => new Promise(resolve => { finish = resolve; }),
+        renderAdminPanel() { rendered++; }, kycError: () => 'failed'
+    });
+    vm.runInContext(queueCode, context);
+    const loading = vm.runInContext('refreshKycQueue()', context);
+    kycState.isAdmin = false;
+    kycState.reviewGeneration++;
+    finish({ items: [{ id: 'private-request' }], cursor: 'private-cursor' });
+    await loading;
+    assert.equal(state.kycQueue.length, 0);
+    assert.equal(kycState.cursor, null);
+    assert.equal(rendered, 0);
+});
+
+test('late KYC decision does not claim success after admin access is revoked', async () => {
+    let finish;
+    let refreshed = 0;
+    let closed = 0;
+    const notices = [];
+    const buttons = [{ disabled: false }];
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: 'request-1', reviewBusy: false };
+    const context = vm.createContext({
+        kycState, document: { querySelectorAll: () => buttons, getElementById: () => ({ value: '', checked: true }) },
+        kycCall: () => new Promise(resolve => { finish = resolve; }),
+        closeModal() { closed++; }, clearKycEvidence() {}, refreshKycQueue() { refreshed++; },
+        showToast: (...args) => notices.push(args), kycError: () => 'failed'
+    });
+    vm.runInContext(resolveCode, context);
+    const deciding = vm.runInContext('adminResolveKyc(true)', context);
+    assert.equal(buttons[0].disabled, true);
+    kycState.isAdmin = false;
+    kycState.reviewGeneration++;
+    kycState.requestId = null;
+    finish({ status: 'approved' });
+    await deciding;
+    assert.equal(closed, 0);
+    assert.equal(refreshed, 0);
+    assert.equal(notices.length, 0);
+    assert.equal(buttons[0].disabled, false);
 });
