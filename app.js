@@ -1205,6 +1205,14 @@ function listenToActiveChatMessages(roomId) {
         activeUnsubscribers.messages();
         activeUnsubscribers.messages = null;
     }
+    const room = state.rooms.find(r => r.id === roomId);
+    const userId = state.loggedInUser?.id;
+    if (!room || (room.buyerId !== userId && room.sellerId !== userId)) {
+        state.activeRoomMessages = [];
+        chatMessagesLoadState = 'ready';
+        renderDealChatWindow();
+        return;
+    }
     
     if (!isFirebaseEnabled) {
         chatMessagesLoadState = 'ready';
@@ -1231,6 +1239,14 @@ function listenToActiveChatMessages(roomId) {
         .collection('messages').orderBy('clientTimestamp')
         .onSnapshot(snapshot => {
             if (request !== chatMessageListenerRequest || state.activeRoomId !== roomId) return;
+            const currentRoom = state.rooms.find(r => r.id === roomId);
+            if (!currentRoom || (currentRoom.buyerId !== state.loggedInUser?.id && currentRoom.sellerId !== state.loggedInUser?.id)) {
+                state.activeRoomMessages = [];
+                activeUnsubscribers.messages?.();
+                activeUnsubscribers.messages = null;
+                renderDealChatWindow();
+                return;
+            }
             let msgs = [];
             snapshot.forEach(doc => {
                 msgs.push({ ...doc.data(), id: doc.id });
@@ -2116,7 +2132,8 @@ function restoreChatDraftForRoom(room) {
 
 function renderDealChatWindow() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
-    restoreChatDraftForRoom(activeRoom);
+    const canViewRoom = activeRoom && state.loggedInUser && [activeRoom.buyerId, activeRoom.sellerId].includes(state.loggedInUser.id);
+    restoreChatDraftForRoom(canViewRoom ? activeRoom : null);
     
     const chatTitle = document.getElementById('active-room-title');
     const chatSubtitle = document.getElementById('active-room-subtitle');
@@ -2145,6 +2162,14 @@ function renderDealChatWindow() {
                 </p>
             </div>
         `;
+        return;
+    }
+    if (!canViewRoom) {
+        inputArea.style.display = 'none';
+        detailsPanel.style.display = 'none';
+        const header = document.getElementById('user-chat-header');
+        if (header) header.style.display = 'none';
+        chatMessages.innerHTML = '<div class="empty-state" role="alert">บัญชีนี้ไม่มีสิทธิ์ดูดีลและประวัติแชทนี้</div>';
         return;
     }
     
@@ -2288,6 +2313,11 @@ function renderDealChatWindow() {
 function renderActiveChatMessagesUI() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
+    if (!state.loggedInUser || (activeRoom.buyerId !== state.loggedInUser.id && activeRoom.sellerId !== state.loggedInUser.id)) {
+        state.activeRoomMessages = [];
+        renderDealChatWindow();
+        return;
+    }
     
     const isBuyer = activeRoom.buyerId === state.loggedInUser.id;
     const chatMessages = document.getElementById('active-chat-messages');
