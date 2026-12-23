@@ -73,6 +73,9 @@ function applyRealKycStatus() {
 }
 function openKycModal() {
     if (kycState.busy) return;
+    kycState.serviceChecked = false;
+    kycState.serviceError = '';
+    kycState.status = 'unverified';
     document.getElementById('kyc-form').reset();
     kycState.images = {};
     kycState.versions = {};
@@ -179,6 +182,11 @@ function kycValidId(value) {
     return (11 - [...value.slice(0, 12)].reduce((sum, n, i) => sum + Number(n) * (13 - i), 0) % 11) % 10 === Number(value[12]);
 }
 async function handleKycFileSelect(event, type) {
+    if (!kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
+        event.target.value = '';
+        document.getElementById('kyc-error').textContent = 'ระบบยังไม่เปิดรับเอกสาร กรุณาตรวจสอบสถานะอีกครั้ง';
+        return;
+    }
     const file = event.target.files[0];
     const key = type === 'id-card' ? 'idCard' : 'selfie';
     const version = (kycState.versions[key] || 0) + 1;
@@ -216,6 +224,10 @@ async function handleKycFileSelect(event, type) {
 }
 async function submitKyc() {
     if (kycState.busy) return;
+    if (!kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
+        document.getElementById('kyc-error').textContent = 'ระบบยังไม่เปิดรับเอกสาร กรุณาตรวจสอบสถานะอีกครั้ง';
+        return;
+    }
     if (!document.getElementById('kyc-consent').checked) {
         document.getElementById('kyc-error').textContent = 'กรุณาอ่านและรับทราบการใช้ข้อมูลก่อนส่ง'; return;
     }
