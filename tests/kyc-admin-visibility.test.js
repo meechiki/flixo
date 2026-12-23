@@ -74,6 +74,40 @@ test('newly granted admin claim reloads admin-scoped room and dispute listeners 
     assert.equal(env.calls.roomsReloaded, 1);
 });
 
+test('an older admin token cannot restore access after a newer refresh removes it', async () => {
+    const env = setup({ initialAdmin: true });
+    const finishTokens = [];
+    env.context.auth.currentUser.getIdTokenResult = () => new Promise(resolve => finishTokens.push(resolve));
+    const oldRefresh = vm.runInContext('refreshKycStatus()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    const newRefresh = vm.runInContext('refreshKycStatus()', env.context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finishTokens.length, 2);
+    finishTokens[1]({ claims: { kycAdmin: false } });
+    await newRefresh;
+    finishTokens[0]({ claims: { kycAdmin: true } });
+    await oldRefresh;
+    assert.equal(env.kycState.isAdmin, false);
+    assert.equal(env.adminTab.style.display, 'none');
+    assert.equal(env.calls.queue, 0);
+    assert.deepEqual(env.calls.tabs, ['dashboard']);
+});
+
+test('an older KYC status failure cannot replace a newer successful status', async () => {
+    const env = setup({ initialAdmin: false, activeTab: 'dashboard' });
+    const requests = [];
+    env.context.kycCall = () => new Promise((resolve, reject) => requests.push({ resolve, reject }));
+    const oldRefresh = vm.runInContext('refreshKycStatus()', env.context);
+    const newRefresh = vm.runInContext('refreshKycStatus()', env.context);
+    requests[1].resolve({ status: 'approved', requestId: 'new-request' });
+    await newRefresh;
+    requests[0].reject(new Error('old outage'));
+    await oldRefresh;
+    assert.equal(env.kycState.status, 'approved');
+    assert.equal(env.kycState.submissionId, 'new-request');
+    assert.equal(env.kycState.serviceError, '');
+});
+
 test('late evidence response cannot reopen a review after admin access is revoked', async () => {
     let finish;
     let opened = 0;

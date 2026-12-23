@@ -37,23 +37,24 @@ function startKycSession() {
 }
 async function refreshKycStatus() {
     const generation = kycState.generation;
+    const request = kycState.statusRequest = (kycState.statusRequest || 0) + 1;
     const wasAdmin = kycState.isAdmin;
     try {
         const result = await kycCall('kycStatus');
-        if (generation !== kycState.generation || !state.loggedInUser) return;
+        if (generation !== kycState.generation || request !== kycState.statusRequest || !state.loggedInUser) return;
         kycState.status = result.status;
         kycState.submissionId = result.requestId;
         kycState.reason = result.reason || '';
         kycState.serviceError = '';
         kycState.serviceChecked = true;
         const token = await auth.currentUser.getIdTokenResult();
-        if (generation !== kycState.generation) return;
+        if (generation !== kycState.generation || request !== kycState.statusRequest) return;
         kycState.isAdmin = token.claims.kycAdmin === true;
         if (kycState.isAdmin) {
             refreshKycQueue();
         }
     } catch (error) {
-        if (generation !== kycState.generation) return;
+        if (generation !== kycState.generation || request !== kycState.statusRequest) return;
         kycState.status = 'unverified';
         kycState.isAdmin = false;
         kycState.serviceError = kycError(error);
