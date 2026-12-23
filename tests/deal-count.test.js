@@ -21,7 +21,7 @@ function setup(role) {
         return elements.get(id);
     };
     const context = vm.createContext({
-        state, currentAppLang: 'th', isFirebaseEnabled: true, roomsLoadState: 'ready', pendingSearchedDeal: null,
+        state, currentAppLang: 'th', isFirebaseEnabled: true, roomsLoadState: 'ready', pendingSearchedDeal: null, searchedDealOpenError: '',
         getPartnerNickname: () => null,
         document: { getElementById: el, querySelectorAll: () => [] }
     });
@@ -62,6 +62,15 @@ test('searched room waiting for a snapshot shows a loading message instead of an
     vm.runInContext('renderDealsSidebar()', env.context);
     assert.match(env.el('user-chat-list').innerHTML, /กำลังเปิดห้องสนทนา/);
     assert.equal(env.el('user-deal-badge').textContent, '0');
+});
+
+test('missing room snapshot shows a retry message instead of a permanent spinner', () => {
+    const env = setup('seller');
+    env.state.rooms = [];
+    env.context.searchedDealOpenError = 'ยังไม่พบห้องสนทนา กรุณาลองใหม่';
+    vm.runInContext('renderDealsSidebar()', env.context);
+    assert.match(env.el('user-chat-list').innerHTML, /ลองใหม่/);
+    assert.match(env.el('user-chat-list').innerHTML, /role="alert"/);
 });
 
 test('loading and error states do not show a stale deal count', () => {

@@ -29,7 +29,7 @@ for (const role of ['buyer', 'seller']) {
         const context = vm.createContext({
             state, activeRoom: room, chatTitle: title, chatSubtitle: subtitle,
             getPartnerNickname: () => hostile, currentAppLang: 'th',
-            isFirebaseEnabled: false, roomsLoadState: 'ready', pendingSearchedDeal: null,
+            isFirebaseEnabled: false, roomsLoadState: 'ready', pendingSearchedDeal: null, searchedDealOpenError: '',
             document: {
                 getElementById: id => id === 'user-chat-list' ? list : null,
                 querySelectorAll: () => []

@@ -22,7 +22,8 @@ test(`${role}: direct selection of a nonparticipant room keeps the current mobil
     const context = vm.createContext({
         state, document: { getElementById: () => panel },
         window: { matchMedia: () => ({ matches: true }) },
-        updateViews() { views++; }, showToast: (...args) => notices.push(args)
+        updateViews() { views++; }, showToast: (...args) => notices.push(args),
+        clearPendingSearchedDeal() {}, searchedDealOpenError: ''
     });
     vm.runInContext(code, context);
     vm.runInContext('selectRoom("other")', context);

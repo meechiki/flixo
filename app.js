@@ -995,7 +995,8 @@ function resetSessionState() {
     state.searchQuery = '';
     state.searchResult = null;
     state.archivedRooms = [];
-    pendingSearchedDeal = null;
+    clearPendingSearchedDeal();
+    searchedDealOpenError = '';
     state.pinnedRooms = [];
     state.closedRooms = [];
     state.deletedRooms = [];
@@ -1047,6 +1048,11 @@ function hasAdminUiAccess() {
 let roomsListenerRequest = 0;
 let roomsLoadState = 'ready';
 let pendingSearchedDeal = null;
+let searchedDealOpenError = '';
+function clearPendingSearchedDeal() {
+    if (pendingSearchedDeal?.timer) clearTimeout(pendingSearchedDeal.timer);
+    pendingSearchedDeal = null;
+}
 function initRealtimeListeners() {
     if (!isFirebaseEnabled || !state.loggedInUser) return;
     const request = ++roomsListenerRequest;
@@ -1086,7 +1092,7 @@ function initRealtimeListeners() {
                 : null;
             if (searchedRoom) {
                 state.activeRoomId = searchedRoom.id;
-                pendingSearchedDeal = null;
+                clearPendingSearchedDeal();
             }
             if (previousRoomId && previousRoomId !== state.activeRoomId) showMobileDealList();
             if (!state.activeRoomId && activeUnsubscribers.messages) {
@@ -1107,7 +1113,7 @@ function initRealtimeListeners() {
             if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser) return;
             console.error("Rooms listener error:", err);
             roomsLoadState = 'error';
-            pendingSearchedDeal = null;
+            clearPendingSearchedDeal();
             state.rooms = [];
             const hadActiveRoom = !!state.activeRoomId;
             state.activeRoomId = null;
@@ -1147,7 +1153,7 @@ function initRealtimeListeners() {
         console.warn("initRealtimeListeners error caught safely:", e);
         if (request === roomsListenerRequest && state.loggedInUser === sessionUser) {
             roomsLoadState = 'error';
-            pendingSearchedDeal = null;
+            clearPendingSearchedDeal();
             const hadActiveRoom = !!state.activeRoomId;
             state.rooms = [];
             state.activeRoomId = null;
@@ -1429,15 +1435,27 @@ function showSearchResult(user) {
 let dealCreationPending = false;
 function openSearchedDeal(roomId) {
     const user = state.loggedInUser;
+    clearPendingSearchedDeal();
+    searchedDealOpenError = '';
     state.activeRoomId = roomId;
     state.showArchived = false;
-    pendingSearchedDeal = { id: roomId, user };
+    const pending = { id: roomId, user, timer: null };
+    pendingSearchedDeal = pending;
     changeAppTab('deals');
     const room = state.rooms.find(r => r.id === roomId && (r.buyerId === user.id || r.sellerId === user.id));
     if (room) {
-        pendingSearchedDeal = null;
+        clearPendingSearchedDeal();
         selectRoom(roomId);
     } else {
+        pending.timer = setTimeout(() => {
+            if (pendingSearchedDeal !== pending || state.loggedInUser !== user) return;
+            clearPendingSearchedDeal();
+            searchedDealOpenError = 'ยังไม่พบห้องสนทนาที่เปิดไว้ กรุณากลับไปค้นหาคู่ค้าแล้วลองใหม่';
+            if (state.activeRoomId === roomId && !state.rooms.some(r => r.id === roomId)) state.activeRoomId = null;
+            showMobileDealList();
+            renderDealsSidebar();
+            renderDealChatWindow();
+        }, 10000);
         renderDealsSidebar();
     }
 }
@@ -1761,6 +1779,10 @@ function renderDealsSidebar() {
             listDiv.innerHTML = '<div class="text-center text-muted p-10 font-12" role="status">กำลังเปิดห้องสนทนา รอข้อมูลดีลจากเซิร์ฟเวอร์…</div>';
             return;
         }
+        if (searchedDealOpenError) {
+            listDiv.innerHTML = `<div class="text-center text-muted p-10 font-12" role="alert">${searchedDealOpenError}</div>`;
+            return;
+        }
         const emptyMsg = state.showArchived 
             ? (isEn ? 'No archived deals' : 'ไม่มีดีลที่เก็บไว้')
             : (isEn ? 'No active trading deals' : 'ไม่มีดีลซื้อขายที่กำลังดำเนินการ');
@@ -1769,7 +1791,8 @@ function renderDealsSidebar() {
     }
     
     let html = pendingSearchedDeal?.user === state.loggedInUser
-        ? '<div class="text-center text-muted p-10 font-12" role="status">กำลังเปิดห้องสนทนา รอข้อมูลดีลจากเซิร์ฟเวอร์…</div>' : '';
+        ? '<div class="text-center text-muted p-10 font-12" role="status">กำลังเปิดห้องสนทนา รอข้อมูลดีลจากเซิร์ฟเวอร์…</div>'
+        : searchedDealOpenError ? `<div class="text-center text-muted p-10 font-12" role="alert">${searchedDealOpenError}</div>` : '';
     visibleRooms.forEach(room => {
         const isBuyer = room.buyerId === state.loggedInUser.id;
         const partnerName = isBuyer ? room.sellerName : room.buyerName;
@@ -2091,7 +2114,8 @@ function selectRoom(id) {
         showToast('บัญชีนี้ไม่มีสิทธิ์เปิดดีลนี้', 'warning');
         return;
     }
-    pendingSearchedDeal = null;
+    clearPendingSearchedDeal();
+    searchedDealOpenError = '';
     state.activeRoomId = id;
     document.getElementById('panel-deals').classList.add('mobile-room-open');
     updateViews();

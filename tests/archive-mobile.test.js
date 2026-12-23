@@ -36,7 +36,8 @@ function setup({ role = 'buyer', archived = false, completed = false } = {}) {
         chatMessageListenerRequest: 2,
         renderDealsSidebar() { calls.renders++; }, updateViews() { calls.views++; },
         localStorage: { setItem: (key, value) => calls.saves.push([key, value]) },
-        showToast: (...args) => notices.push(args)
+        showToast: (...args) => notices.push(args),
+        clearPendingSearchedDeal() {}, searchedDealOpenError: ''
     });
     vm.runInContext(code, context);
     return { context, state, calls, notices, classes };

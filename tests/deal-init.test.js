@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const app = fs.readFileSync('app.js', 'utf8');
-const code = app.slice(app.indexOf('let dealCreationPending = false;'), app.indexOf('// Unified Core Navigation'));
+const code = app.slice(app.indexOf('let pendingSearchedDeal = null;'), app.indexOf('function initRealtimeListeners()'))
+    + app.slice(app.indexOf('let dealCreationPending = false;'), app.indexOf('// Unified Core Navigation'));
 
 function setup({ role = 'buyer', existing = false, failure = false, deferred = false } = {}) {
     const elements = new Map();
@@ -13,7 +14,7 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
         return elements.get(id);
     };
     const buttons = [{ disabled: false }, { disabled: false }];
-    const calls = { adds: [], tabs: [], status: [], selected: [], sidebar: 0 };
+    const calls = { adds: [], tabs: [], status: [], selected: [], sidebar: 0, mobileList: 0, chat: 0, timers: [] };
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const rooms = {
@@ -35,12 +36,39 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
         document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
         setSearchUserStatus: (...args) => calls.status.push(args), changeAppTab: tab => calls.tabs.push(tab),
         selectRoom: id => calls.selected.push(id), renderDealsSidebar: () => { calls.sidebar++; },
+        showMobileDealList: () => { calls.mobileList++; }, renderDealChatWindow: () => { calls.chat++; },
+        setTimeout(fn, ms) { const timer = { fn, ms, cancelled: false }; calls.timers.push(timer); return timer; },
+        clearTimeout(timer) { timer.cancelled = true; },
         getFormattedTime: () => 'now', firebase: { firestore: { FieldValue: { serverTimestamp: () => 'server-time' } } },
         console: { error() {} }, alert() {}, openKycModal() {}, hasAdminUiAccess: () => false
     });
     vm.runInContext(code, context);
     return { context, state, el, buttons, calls, release };
 }
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: missing room snapshot ends loading with a retry message`, async () => {
+        const env = setup({ role });
+        await vm.runInContext(`initiateDeal('${role}')`, env.context);
+        assert.equal(env.calls.timers.length, 1);
+        assert.equal(env.calls.timers[0].ms, 10000);
+        env.calls.timers[0].fn();
+        assert.equal(env.state.activeRoomId, null);
+        assert.equal(vm.runInContext('pendingSearchedDeal', env.context), null);
+        assert.match(vm.runInContext('searchedDealOpenError', env.context), /ลองใหม่/);
+        assert.equal(env.calls.mobileList, 1);
+        assert.equal(env.calls.chat, 1);
+    });
+}
+
+test('a cancelled room wait cannot show a late error', async () => {
+    const env = setup();
+    await vm.runInContext("initiateDeal('buyer')", env.context);
+    vm.runInContext('clearPendingSearchedDeal()', env.context);
+    assert.equal(env.calls.timers[0].cancelled, true);
+    env.calls.timers[0].fn();
+    assert.equal(vm.runInContext('searchedDealOpenError', env.context), '');
+});
 
 for (const role of ['buyer', 'seller']) {
     test(`${role} opens one room with the correct roles and a visible pending state`, async () => {
