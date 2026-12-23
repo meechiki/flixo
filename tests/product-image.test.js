@@ -19,7 +19,7 @@ function setup(role = 'seller') {
         updateProposalUI() {}, showToast() {}
     });
     vm.runInContext(code, context);
-    const select = name => vm.runInContext(`handleProductImageUpload({ target: { files: [{ name: '${name}', type: 'image/png' }] } })`, context);
+    const select = (name, type = 'image/png') => vm.runInContext(`handleProductImageUpload({ target: { files: [{ name: ${JSON.stringify(name)}, type: ${JSON.stringify(type)} }] } })`, context);
     return { context, state, callbacks, errors, el, select };
 }
 
@@ -56,4 +56,27 @@ test('failed image read releases the waiting state', () => {
     env.errors[0](new Error('decode'));
     assert.equal(vm.runInContext('productImagePreparingKey', env.context), null);
     assert.match(env.el('proposal-upload-status').textContent, /ไม่สำเร็จ/);
+});
+
+test('invalid replacement clears the seller offer photo and shows a retry message', () => {
+    const env = setup();
+    env.select('old.png');
+    env.callbacks[0]('old-image');
+    assert.equal(env.context.window.propImageBase64, 'old-image');
+
+    env.select('wrong.pdf', 'application/pdf');
+    assert.equal(env.context.window.propImageBase64, null);
+    assert.equal(env.el('product-img-preview-wrap').style.display, 'none');
+    assert.equal(env.el('upload-placeholder').style.display, 'flex');
+    assert.match(env.el('proposal-upload-status').textContent, /ถูกล้างแล้ว/);
+    assert.equal(env.callbacks.length, 1);
+});
+
+test('invalid replacement rejects an unfinished seller photo callback', () => {
+    const env = setup();
+    env.select('pending.png');
+    env.select('wrong.pdf', 'application/pdf');
+    env.callbacks[0]('late-image');
+    assert.equal(env.context.window.propImageBase64, null);
+    assert.equal(vm.runInContext('productImagePreparingKey', env.context), null);
 });

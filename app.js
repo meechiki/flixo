@@ -3890,7 +3890,14 @@ let productImagePreparingKey = null;
 function handleProductImageUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
-    if (!validateImageFile(file)) return;
+    // Replacing a photo invalidates the old offer image and any pending resize,
+    // even when the newly selected file is rejected.
+    removeProductImage();
+    if (!validateImageFile(file)) {
+        const status = document.getElementById('proposal-upload-status');
+        if (status) status.textContent = 'รูปสินค้าเดิมถูกล้างแล้ว กรุณาเลือก JPG หรือ PNG ไม่เกิน 5MB';
+        return;
+    }
     const roomId = state.activeRoomId;
     const userId = state.loggedInUser?.id;
     const request = ++productImageRequest;
