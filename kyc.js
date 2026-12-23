@@ -121,7 +121,7 @@ function renderKycStep() {
     document.getElementById('kyc-next').hidden = statusOnly || needsLogin || unavailable || kycState.step === 3;
     document.getElementById('kyc-submit').hidden = statusOnly || needsLogin || unavailable || kycState.step !== 3;
     document.getElementById('kyc-login').hidden = statusOnly || !needsLogin;
-    document.getElementById('kyc-submit').disabled = kycState.busy || Boolean(kycState.serviceError);
+    document.getElementById('kyc-submit').disabled = kycState.busy || needsLogin || unavailable || statusOnly;
     document.getElementById('kyc-submit').textContent = kycState.busy ? 'กำลังส่งเอกสาร…' : 'ส่งยืนยันตัวตน';
     document.getElementById('kyc-close').disabled = kycState.busy;
     document.getElementById('kyc-back').disabled = kycState.busy;
@@ -182,7 +182,7 @@ function kycValidId(value) {
     return (11 - [...value.slice(0, 12)].reduce((sum, n, i) => sum + Number(n) * (13 - i), 0) % 11) % 10 === Number(value[12]);
 }
 async function handleKycFileSelect(event, type) {
-    if (!kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
+    if (!auth?.currentUser || auth.currentUser.isAnonymous || !kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
         event.target.value = '';
         document.getElementById('kyc-error').textContent = 'ระบบยังไม่เปิดรับเอกสาร กรุณาตรวจสอบสถานะอีกครั้ง';
         return;
@@ -224,7 +224,7 @@ async function handleKycFileSelect(event, type) {
 }
 async function submitKyc() {
     if (kycState.busy) return;
-    if (!kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
+    if (!auth?.currentUser || auth.currentUser.isAnonymous || !kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
         document.getElementById('kyc-error').textContent = 'ระบบยังไม่เปิดรับเอกสาร กรุณาตรวจสอบสถานะอีกครั้ง';
         return;
     }
