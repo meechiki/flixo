@@ -26,7 +26,7 @@ function setup({ user = null, fail = false, firebase = true } = {}) {
     const context = vm.createContext({
         document: { getElementById: el, querySelector: () => el('button') },
         state: { loggedInUser: currentUser, searchResult: null },
-        isFirebaseEnabled: firebase, db, MOCK_USERS: user ? [user] : [],
+        isFirebaseEnabled: firebase, db, auth: { currentUser: { isAnonymous: false } }, MOCK_USERS: user ? [user] : [],
         formatPhoneNumber: n => n, console: { error() {} }
     });
     vm.runInContext(maskCode + searchCode + 'setupIdInputMask()', context);
@@ -65,6 +65,30 @@ test('editing the query cancels an in-flight partner result and restores search'
     await searching;
     assert.equal(env.context.state.searchResult, null);
     assert.equal(env.el('search-result-card').style.display, 'none');
+});
+
+test('signed-out Firebase account cannot query a partner from stale page state', async () => {
+    const env = setup();
+    env.context.auth.currentUser = null;
+    env.context.db = { collection() { throw Error('search must not reach Firestore'); } };
+    await search(env, '222222');
+    assert.equal(env.context.state.searchResult, null);
+    assert.match(env.el('search-user-status').textContent, /เข้าสู่ระบบ/);
+    assert.equal(env.el('search-result-card').style.display, 'none');
+});
+
+test('auth loss during a Firebase search cannot display a late partner result', async () => {
+    const env = setup();
+    let finish;
+    env.context.db = { collection: () => ({ doc: () => ({ get: () => new Promise(resolve => { finish = resolve; }) }) }) };
+    env.el('search-user-id').value = '222222';
+    const searching = vm.runInContext('searchUser()', env.context);
+    env.context.auth.currentUser = null;
+    finish({ exists: true, data: () => ({ id: '222-222', name: 'Private partner' }) });
+    await searching;
+    assert.equal(env.context.state.searchResult, null);
+    assert.equal(env.el('search-result-card').style.display, 'none');
+    assert.match(env.el('search-user-status').textContent, /เข้าสู่ระบบ/);
 });
 
 async function search(env, value) {

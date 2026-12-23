@@ -1329,6 +1329,10 @@ async function searchUser() {
     const sessionUser = state.loggedInUser;
     state.searchResult = null;
     document.getElementById('search-result-card').style.display = 'none';
+    if (!sessionUser || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous))) {
+        setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนค้นหาคู่ค้า', true);
+        return;
+    }
     if (!/^\d{3}-?\d{3}$/.test(rawInput) && !/^\d{10}$/.test(rawInput)) {
         setSearchUserStatus('กรอก ID 6 หลัก (เช่น 123-456) หรือเบอร์โทรศัพท์ 10 หลัก', true);
         return;
@@ -1394,6 +1398,10 @@ async function searchUser() {
         }
 
         if (request !== searchUserRequest || state.loggedInUser !== sessionUser) return;
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous)) {
+            setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนค้นหาคู่ค้า', true);
+            return;
+        }
         if (foundUser && foundUser.id === sessionUser?.id) {
             setSearchUserStatus('ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', true);
             return;
