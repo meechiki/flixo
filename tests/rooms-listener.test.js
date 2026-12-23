@@ -72,6 +72,15 @@ test('removed active deal selects a valid room and clears old messages', () => {
     assert.equal(vm.runInContext('roomsLoadState', env.context), 'ready');
 });
 
+test('a dashboard room outside the account is not auto-selected for chat', () => {
+    const env = setup('buyer');
+    vm.runInContext('initRealtimeListeners()', env.context);
+    env.listeners[0].success(env.snapshot(['admin-only-room'], { buyerId: 'other', sellerId: 'another' }));
+    assert.equal(env.state.rooms.length, 1);
+    assert.equal(env.state.activeRoomId, null);
+    assert.equal(env.opened.length, 0);
+});
+
 test('room listener error clears old rooms and exposes retry state', () => {
     const env = setup();
     env.state.rooms = [{ id: 'old-room' }];

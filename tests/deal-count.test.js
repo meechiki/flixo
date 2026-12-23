@@ -66,3 +66,11 @@ test('loading and error states do not show a stale deal count', () => {
     assert.equal(env.el('user-deal-badge').textContent, '0');
     assert.match(env.el('user-chat-list').innerHTML, /ลองใหม่/);
 });
+
+test('rooms outside the current account stay out of list and badge', () => {
+    const env = setup('buyer');
+    env.state.rooms.push({ id: 'other-private-room', buyerId: 'other', sellerId: 'another', escrowStatus: 'none' });
+    vm.runInContext('renderDealsSidebar()', env.context);
+    assert.equal(env.el('user-deal-badge').textContent, '2');
+    assert.doesNotMatch(env.el('user-chat-list').innerHTML, /other-private-room/);
+});

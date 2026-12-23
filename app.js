@@ -1075,8 +1075,8 @@ function initRealtimeListeners() {
             state.rooms = roomsList;
 
             const previousRoomId = state.activeRoomId;
-            if (!roomsList.some(room => room.id === state.activeRoomId)) {
-                state.activeRoomId = roomsList[0]?.id || null;
+            if (!roomsList.some(room => room.id === state.activeRoomId && (room.buyerId === sessionUser.id || room.sellerId === sessionUser.id))) {
+                state.activeRoomId = roomsList.find(room => room.buyerId === sessionUser.id || room.sellerId === sessionUser.id)?.id || null;
                 state.activeRoomMessages = [];
             }
             if (!state.activeRoomId && activeUnsubscribers.messages) {
@@ -1686,6 +1686,7 @@ function renderDealsSidebar() {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
     
     const visibleRooms = state.rooms.filter(r => {
+        if (!state.loggedInUser || (r.buyerId !== state.loggedInUser.id && r.sellerId !== state.loggedInUser.id)) return false;
         if (state.deletedRooms && state.deletedRooms.includes(r.id)) return false;
         return state.showArchived ? state.archivedRooms.includes(r.id) : !state.archivedRooms.includes(r.id);
     });
@@ -1693,6 +1694,7 @@ function renderDealsSidebar() {
     // Keep it aligned with the rooms that can appear in the current-deals list.
     if (badgeCount) {
         badgeCount.textContent = String(state.rooms.filter(r =>
+            state.loggedInUser && (r.buyerId === state.loggedInUser.id || r.sellerId === state.loggedInUser.id) &&
             !state.deletedRooms.includes(r.id) && !state.archivedRooms.includes(r.id)
         ).length);
     }
@@ -2044,6 +2046,11 @@ async function sendNotifBell() {
 }
 
 function selectRoom(id) {
+    const room = state.rooms.find(r => r.id === id);
+    if (!room || !state.loggedInUser || (room.buyerId !== state.loggedInUser.id && room.sellerId !== state.loggedInUser.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์เปิดดีลนี้', 'warning');
+        return;
+    }
     state.activeRoomId = id;
     document.getElementById('panel-deals').classList.add('mobile-room-open');
     updateViews();
