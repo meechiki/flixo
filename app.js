@@ -1079,6 +1079,7 @@ function initRealtimeListeners() {
                 state.activeRoomId = roomsList.find(room => room.buyerId === sessionUser.id || room.sellerId === sessionUser.id)?.id || null;
                 state.activeRoomMessages = [];
             }
+            if (previousRoomId && previousRoomId !== state.activeRoomId) showMobileDealList();
             if (!state.activeRoomId && activeUnsubscribers.messages) {
                 activeUnsubscribers.messages();
                 activeUnsubscribers.messages = null;
@@ -1097,8 +1098,10 @@ function initRealtimeListeners() {
             console.error("Rooms listener error:", err);
             roomsLoadState = 'error';
             state.rooms = [];
+            const hadActiveRoom = !!state.activeRoomId;
             state.activeRoomId = null;
             state.activeRoomMessages = [];
+            if (hadActiveRoom) showMobileDealList();
             if (activeUnsubscribers.messages) {
                 activeUnsubscribers.messages();
                 activeUnsubscribers.messages = null;
@@ -1133,7 +1136,18 @@ function initRealtimeListeners() {
         console.warn("initRealtimeListeners error caught safely:", e);
         if (request === roomsListenerRequest && state.loggedInUser === sessionUser) {
             roomsLoadState = 'error';
+            const hadActiveRoom = !!state.activeRoomId;
+            state.rooms = [];
+            state.activeRoomId = null;
+            state.activeRoomMessages = [];
+            if (activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+                chatMessageListenerRequest++;
+            }
+            if (hadActiveRoom) showMobileDealList();
             renderDealsSidebar();
+            renderDealChatWindow();
         }
     }
 }

@@ -10,6 +10,7 @@ function setup(role = 'buyer') {
     const state = { loggedInUser: { id: role }, rooms: [], activeRoomId: null, activeRoomMessages: [{ text: 'old' }] };
     const listeners = [];
     const opened = [];
+    let mobileListOpens = 0;
     const activeUnsubscribers = { rooms: null, users: null, messages: null };
     const context = vm.createContext({
         state, isFirebaseEnabled: true, activeUnsubscribers,
@@ -22,6 +23,7 @@ function setup(role = 'buyer') {
             }
         }; } },
         hasAdminUiAccess: () => false, renderDealsSidebar() {}, renderDealChatWindow() {}, renderAdminPanel() {},
+        showMobileDealList() { mobileListOpens++; },
         listenToAdminDisputes() {}, listenToActiveChatMessages: id => opened.push(id),
         checkSimulatedDeliveryStatus() { throw Error('Browser must not infer parcel delivery'); },
         checkAutoReleaseEscrow() {},
@@ -29,7 +31,7 @@ function setup(role = 'buyer') {
     });
     vm.runInContext(code, context);
     const snapshot = (ids, data = {}) => ({ forEach(fn) { ids.forEach(id => fn({ id, data: () => ({ buyerId: role, sellerId: 'partner', ...data }) })); } });
-    return { context, state, listeners, opened, snapshot };
+    return { context, state, listeners, opened, snapshot, mobileListOpens: () => mobileListOpens };
 }
 
 for (const role of ['buyer', 'seller']) {
@@ -69,6 +71,7 @@ test('removed active deal selects a valid room and clears old messages', () => {
     assert.equal(env.state.activeRoomId, 'current-room');
     assert.equal(env.state.activeRoomMessages.length, 0);
     assert.deepEqual(env.opened, ['current-room']);
+    assert.equal(env.mobileListOpens(), 1);
     assert.equal(vm.runInContext('roomsLoadState', env.context), 'ready');
 });
 
@@ -88,6 +91,39 @@ test('room listener error clears old rooms and exposes retry state', () => {
     env.listeners[0].error(new Error('offline'));
     assert.equal(env.state.rooms.length, 0);
     assert.equal(env.state.activeRoomId, null);
+    assert.equal(vm.runInContext('roomsLoadState', env.context), 'error');
+    assert.equal(env.mobileListOpens(), 0);
+});
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: losing the open deal returns mobile to the list`, () => {
+        const env = setup(role);
+        env.state.activeRoomId = 'current-room';
+        vm.runInContext('initRealtimeListeners()', env.context);
+        env.listeners[0].success(env.snapshot([]));
+        assert.equal(env.state.activeRoomId, null);
+        assert.equal(env.mobileListOpens(), 1);
+    });
+}
+
+test('room listener failure returns an open mobile chat to retry list', () => {
+    const env = setup();
+    env.state.activeRoomId = 'current-room';
+    vm.runInContext('initRealtimeListeners()', env.context);
+    env.listeners[0].error(new Error('offline'));
+    assert.equal(env.mobileListOpens(), 1);
+    assert.equal(env.state.activeRoomId, null);
+});
+
+test('listener setup failure clears stale room and returns mobile to retry list', () => {
+    const env = setup();
+    env.state.activeRoomId = 'stale-room';
+    env.state.rooms = [{ id: 'stale-room' }];
+    env.context.db = { collection() { throw new Error('offline'); } };
+    vm.runInContext('initRealtimeListeners()', env.context);
+    assert.equal(env.state.activeRoomId, null);
+    assert.equal(env.state.rooms.length, 0);
+    assert.equal(env.mobileListOpens(), 1);
     assert.equal(vm.runInContext('roomsLoadState', env.context), 'error');
 });
 
