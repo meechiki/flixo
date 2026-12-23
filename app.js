@@ -3091,7 +3091,15 @@ function clearDisputeEvidence() {
 function handleDisputeFileChange(event) {
     const file = event.target.files[0];
     if (!file) return;
-    if (!validateImageFile(file)) return;
+    // A replacement must invalidate the previous evidence even when its file
+    // type or size is rejected. Otherwise the old photo can be submitted by
+    // mistake while the picker shows a different selection.
+    clearDisputeEvidence();
+    if (!validateImageFile(file)) {
+        const status = document.getElementById('dispute-evidence-status');
+        if (status) status.textContent = 'รูปหลักฐานเดิมถูกล้างแล้ว กรุณาเลือกรูป JPG หรือ PNG ไม่เกิน 5MB';
+        return;
+    }
     const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
     if (disputeFormRoomId !== state.activeRoomId) return;
     const request = ++disputeEvidenceRequest;

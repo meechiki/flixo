@@ -15,13 +15,13 @@ function setup(role = 'buyer') {
     const notices = [];
     const context = vm.createContext({
         state, isFirebaseEnabled: false, disputeEvidenceBase64: null, document: { getElementById: el },
-        validateImageFile: () => true,
+        validateImageFile: file => file.type === 'image/png',
         resizeBase64ImageFromFile: (file, done, failed) => callbacks.push({ done, failed }),
         hasAdminUiAccess: () => false, showToast: (...args) => notices.push(args), alert() {}, openKycModal() {}
     });
     vm.runInContext(code, context);
     const open = () => vm.runInContext('triggerOpenDisputeModal("room-1")', context);
-    const select = () => vm.runInContext('handleDisputeFileChange({ target: { files: [{ type: "image/png" }] } })', context);
+    const select = (type = 'image/png') => vm.runInContext(`handleDisputeFileChange({ target: { files: [{ type: ${JSON.stringify(type)} }] } })`, context);
     return { context, state, room, el, callbacks, notices, open, select };
 }
 
@@ -70,3 +70,29 @@ test('older image callback cannot replace a newer selected photo', () => {
     env.callbacks[1].done('new-photo');
     assert.equal(env.context.disputeEvidenceBase64, 'new-photo');
 });
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role} selecting an invalid replacement clears the old dispute evidence`, () => {
+        const env = setup(role);
+        env.open();
+        env.select();
+        env.callbacks[0].done('old-photo');
+        assert.equal(env.context.disputeEvidenceBase64, 'old-photo');
+
+        env.select('application/pdf');
+        assert.equal(env.context.disputeEvidenceBase64, null);
+        assert.equal(env.el('dispute-evidence-preview').style.display, 'none');
+        assert.match(env.el('dispute-evidence-status').textContent, /ถูกล้างแล้ว/);
+        assert.equal(env.callbacks.length, 1);
+    });
+
+    test(`${role} invalid replacement rejects an older image resize callback`, () => {
+        const env = setup(role);
+        env.open();
+        env.select();
+        env.select('application/pdf');
+        env.callbacks[0].done('late-photo');
+        assert.equal(env.context.disputeEvidenceBase64, null);
+        assert.notEqual(env.el('dispute-evidence-preview').style.display, 'block');
+    });
+}
