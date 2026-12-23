@@ -1475,7 +1475,9 @@ async function initiateDeal(role) {
     const partner = state.searchResult;
     if (!partner || dealCreationPending || !['buyer', 'seller'].includes(role)) return;
     const initiator = state.loggedInUser;
-    if (!initiator) {
+    if (!initiator || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous))) {
+        state.searchResult = null;
+        document.getElementById('search-result-card').style.display = 'none';
         setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
         return;
     }
@@ -1506,6 +1508,12 @@ async function initiateDeal(role) {
             const querySnapshot = await db.collection('rooms')
                 .where('ids', 'array-contains', initiator.id).get();
             if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
+            if (!auth?.currentUser || auth.currentUser.isAnonymous) {
+                state.searchResult = null;
+                document.getElementById('search-result-card').style.display = 'none';
+                setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
+                return;
+            }
                 let existingRoom = null;
                 querySnapshot.forEach(doc => {
                     const data = doc.data();
@@ -1533,6 +1541,12 @@ async function initiateDeal(role) {
                 
                 const docRef = await db.collection('rooms').add(newDoc);
                 if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
+                if (!auth?.currentUser || auth.currentUser.isAnonymous) {
+                    state.searchResult = null;
+                    document.getElementById('search-result-card').style.display = 'none';
+                    setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
+                    return;
+                }
                 openSearchedDeal(docRef.id);
                 roomOpened = true;
                 // A failed welcome message must not hide a successfully created room.

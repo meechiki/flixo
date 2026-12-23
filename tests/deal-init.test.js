@@ -32,7 +32,7 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
     };
     const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null, rooms: [], archivedRooms: [], showArchived: false };
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, db: { collection: () => rooms },
+        state, isFirebaseEnabled: true, db: { collection: () => rooms }, auth: { currentUser: { isAnonymous: false } },
         document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
         setSearchUserStatus: (...args) => calls.status.push(args), changeAppTab: tab => calls.tabs.push(tab),
         selectRoom: id => calls.selected.push(id), renderDealsSidebar: () => { calls.sidebar++; },
@@ -44,6 +44,30 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
     });
     vm.runInContext(code, context);
     return { context, state, el, buttons, calls, release };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: stale partner card cannot open a room after Firebase Auth signs out`, async () => {
+        const env = setup({ role });
+        env.context.auth.currentUser = null;
+        await vm.runInContext(`initiateDeal('${role}')`, env.context);
+        assert.equal(env.calls.adds.length, 0);
+        assert.equal(env.state.searchResult, null);
+        assert.equal(env.el('search-result-card').style.display, 'none');
+        assert.match(env.calls.status.at(-1)[0], /เข้าสู่ระบบ/);
+    });
+
+    test(`${role}: auth loss while checking existing rooms prevents a new room write`, async () => {
+        const env = setup({ role, deferred: true });
+        const opening = vm.runInContext(`initiateDeal('${role}')`, env.context);
+        env.context.auth.currentUser = null;
+        env.release();
+        await opening;
+        assert.equal(env.calls.adds.length, 0);
+        assert.equal(env.state.searchResult, null);
+        assert.match(env.calls.status.at(-1)[0], /เข้าสู่ระบบ/);
+        assert.deepEqual(env.buttons.map(b => b.disabled), [false, false]);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {
