@@ -7,7 +7,7 @@ const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('let roomsListenerRequest = 0;'), app.indexOf('let adminDisputeListenerRequest = 0;'));
 
 function setup(role = 'buyer') {
-    const state = { loggedInUser: { id: role }, rooms: [], activeRoomId: null, activeRoomMessages: [{ text: 'old' }] };
+    const state = { loggedInUser: { id: role }, rooms: [], archivedRooms: [], showArchived: false, activeRoomId: null, activeRoomMessages: [{ text: 'old' }] };
     const listeners = [];
     const opened = [];
     const mobilePanel = { classList: { added: [], add(name) { this.added.push(name); } } };
@@ -48,6 +48,17 @@ for (const role of ['buyer', 'seller']) {
         env.listeners[0].success(env.snapshot(['other-room', 'new-room']));
         assert.equal(env.state.activeRoomId, 'new-room');
         assert.equal(vm.runInContext('pendingSearchedDeal', env.context), null);
+        assert.deepEqual(env.mobilePanel.classList.added, ['mobile-room-open']);
+    });
+
+    test(`${role}: delayed archived room opens with its archive list visible`, () => {
+        const env = setup(role);
+        env.state.archivedRooms = ['old-room'];
+        vm.runInContext('initRealtimeListeners()', env.context);
+        vm.runInContext('pendingSearchedDeal = { id: "old-room", user: state.loggedInUser }', env.context);
+        env.listeners[0].success(env.snapshot(['old-room']));
+        assert.equal(env.state.activeRoomId, 'old-room');
+        assert.equal(env.state.showArchived, true);
         assert.deepEqual(env.mobilePanel.classList.added, ['mobile-room-open']);
     });
 }

@@ -1095,6 +1095,7 @@ function initRealtimeListeners() {
                 : null;
             if (searchedRoom) {
                 state.activeRoomId = searchedRoom.id;
+                state.showArchived = state.archivedRooms.includes(searchedRoom.id);
                 clearPendingSearchedDeal();
             }
             if (previousRoomId && previousRoomId !== state.activeRoomId) showMobileDealList();
@@ -1441,7 +1442,7 @@ function openSearchedDeal(roomId) {
     clearPendingSearchedDeal();
     searchedDealOpenError = '';
     state.activeRoomId = roomId;
-    state.showArchived = false;
+    state.showArchived = state.archivedRooms.includes(roomId);
     const pending = { id: roomId, user, timer: null };
     pendingSearchedDeal = pending;
     changeAppTab('deals');

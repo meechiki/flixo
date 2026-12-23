@@ -30,7 +30,7 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
             return { id: 'new-room', collection() { return { add: async () => {} }; } };
         }
     };
-    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null, rooms: [], showArchived: false };
+    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null, rooms: [], archivedRooms: [], showArchived: false };
     const context = vm.createContext({
         state, isFirebaseEnabled: true, db: { collection: () => rooms },
         document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
@@ -109,6 +109,17 @@ test('existing room is reused instead of creating another', async () => {
     assert.deepEqual(env.calls.selected, ['old-room']);
     assert.equal(vm.runInContext('pendingSearchedDeal', env.context), null);
 });
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: searching an archived partner opens the archived list with that room`, async () => {
+        const env = setup({ role, existing: true });
+        env.state.rooms = [{ id: 'old-room', buyerId: role === 'buyer' ? 'me' : 'them', sellerId: role === 'seller' ? 'me' : 'them' }];
+        env.state.archivedRooms = ['old-room'];
+        await vm.runInContext(`initiateDeal('${role}')`, env.context);
+        assert.equal(env.state.showArchived, true);
+        assert.deepEqual(env.calls.selected, ['old-room']);
+    });
+}
 
 test('account switch while checking existing rooms cancels creation', async () => {
     const env = setup({ deferred: true });
