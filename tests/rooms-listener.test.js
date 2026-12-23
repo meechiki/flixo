@@ -10,10 +10,12 @@ function setup(role = 'buyer') {
     const state = { loggedInUser: { id: role }, rooms: [], activeRoomId: null, activeRoomMessages: [{ text: 'old' }] };
     const listeners = [];
     const opened = [];
+    const mobilePanel = { classList: { added: [], add(name) { this.added.push(name); } } };
     let mobileListOpens = 0;
     const activeUnsubscribers = { rooms: null, users: null, messages: null };
     const context = vm.createContext({
         state, isFirebaseEnabled: true, activeUnsubscribers,
+        document: { getElementById: () => mobilePanel },
         db: { collection(name) { assert.equal(name, 'rooms'); return {
             where() { return this; },
             onSnapshot(success, error) {
@@ -31,7 +33,23 @@ function setup(role = 'buyer') {
     });
     vm.runInContext(code, context);
     const snapshot = (ids, data = {}) => ({ forEach(fn) { ids.forEach(id => fn({ id, data: () => ({ buyerId: role, sellerId: 'partner', ...data }) })); } });
-    return { context, state, listeners, opened, snapshot, mobileListOpens: () => mobileListOpens };
+    return { context, state, listeners, opened, snapshot, mobilePanel, mobileListOpens: () => mobileListOpens };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: searched deal opens on mobile only after its room snapshot arrives`, () => {
+        const env = setup(role);
+        vm.runInContext('initRealtimeListeners()', env.context);
+        env.context.targetId = 'new-room';
+        vm.runInContext('pendingSearchedDeal = { id: targetId, user: state.loggedInUser }; state.activeRoomId = targetId', env.context);
+        env.listeners[0].success(env.snapshot(['other-room']));
+        assert.equal(env.mobilePanel.classList.added.length, 0);
+        assert.equal(vm.runInContext('pendingSearchedDeal.id', env.context), 'new-room');
+        env.listeners[0].success(env.snapshot(['other-room', 'new-room']));
+        assert.equal(env.state.activeRoomId, 'new-room');
+        assert.equal(vm.runInContext('pendingSearchedDeal', env.context), null);
+        assert.deepEqual(env.mobilePanel.classList.added, ['mobile-room-open']);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {

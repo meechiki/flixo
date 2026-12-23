@@ -13,7 +13,7 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
         return elements.get(id);
     };
     const buttons = [{ disabled: false }, { disabled: false }];
-    const calls = { adds: [], tabs: [], status: [] };
+    const calls = { adds: [], tabs: [], status: [], selected: [], sidebar: 0 };
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const rooms = {
@@ -29,11 +29,12 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
             return { id: 'new-room', collection() { return { add: async () => {} }; } };
         }
     };
-    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null };
+    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null, rooms: [], showArchived: false };
     const context = vm.createContext({
         state, isFirebaseEnabled: true, db: { collection: () => rooms },
         document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
         setSearchUserStatus: (...args) => calls.status.push(args), changeAppTab: tab => calls.tabs.push(tab),
+        selectRoom: id => calls.selected.push(id), renderDealsSidebar: () => { calls.sidebar++; },
         getFormattedTime: () => 'now', firebase: { firestore: { FieldValue: { serverTimestamp: () => 'server-time' } } },
         console: { error() {} }, alert() {}, openKycModal() {}, hasAdminUiAccess: () => false
     });
@@ -54,6 +55,10 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.calls.adds[0].buyerId, role === 'buyer' ? 'me' : 'them');
         assert.equal(env.calls.adds[0].sellerId, role === 'seller' ? 'me' : 'them');
         assert.equal(env.state.activeRoomId, 'new-room');
+        assert.equal(vm.runInContext('pendingSearchedDeal.id', env.context), 'new-room');
+        assert.equal(env.calls.sidebar, 1);
+        assert.deepEqual(env.calls.selected, []);
+        assert.doesNotMatch(env.calls.status.at(-1)?.[0] || '', /ไม่สำเร็จ/);
         assert.deepEqual(env.buttons.map(b => b.disabled), [false, false]);
     });
 }
@@ -69,9 +74,12 @@ test('backend failure leaves partner selected, enables retry, and reports error'
 
 test('existing room is reused instead of creating another', async () => {
     const env = setup({ existing: true });
+    env.state.rooms = [{ id: 'old-room', buyerId: 'me', sellerId: 'them' }];
     await vm.runInContext("initiateDeal('buyer')", env.context);
     assert.equal(env.state.activeRoomId, 'old-room');
     assert.equal(env.calls.adds.length, 0);
+    assert.deepEqual(env.calls.selected, ['old-room']);
+    assert.equal(vm.runInContext('pendingSearchedDeal', env.context), null);
 });
 
 test('account switch while checking existing rooms cancels creation', async () => {

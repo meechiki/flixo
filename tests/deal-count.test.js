@@ -21,7 +21,7 @@ function setup(role) {
         return elements.get(id);
     };
     const context = vm.createContext({
-        state, currentAppLang: 'th', isFirebaseEnabled: true, roomsLoadState: 'ready',
+        state, currentAppLang: 'th', isFirebaseEnabled: true, roomsLoadState: 'ready', pendingSearchedDeal: null,
         getPartnerNickname: () => null,
         document: { getElementById: el, querySelectorAll: () => [] }
     });
@@ -53,6 +53,15 @@ test('empty current list resets stale nav count', () => {
     vm.runInContext('renderDealsSidebar()', env.context);
     assert.equal(env.el('user-deal-badge').textContent, '0');
     assert.match(env.el('user-chat-list').innerHTML, /ไม่มีดีล/);
+});
+
+test('searched room waiting for a snapshot shows a loading message instead of an empty list', () => {
+    const env = setup('buyer');
+    env.state.rooms = [];
+    env.context.pendingSearchedDeal = { id: 'new-room', user: env.state.loggedInUser };
+    vm.runInContext('renderDealsSidebar()', env.context);
+    assert.match(env.el('user-chat-list').innerHTML, /กำลังเปิดห้องสนทนา/);
+    assert.equal(env.el('user-deal-badge').textContent, '0');
 });
 
 test('loading and error states do not show a stale deal count', () => {
