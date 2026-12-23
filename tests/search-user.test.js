@@ -4,12 +4,16 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const app = fs.readFileSync('app.js', 'utf8');
+const maskCode = app.slice(app.indexOf('function setupIdInputMask()'), app.indexOf('function getFormattedTime()'));
 const searchCode = app.slice(app.indexOf('let searchUserRequest = 0;'), app.indexOf('let dealCreationPending = false;'));
 
 function setup({ user = null, fail = false, firebase = true } = {}) {
     const elements = new Map();
     const el = id => {
-        if (!elements.has(id)) elements.set(id, { value: '', textContent: '', dataset: {}, style: {}, innerHTML: '', disabled: false });
+        if (!elements.has(id)) elements.set(id, {
+            value: '', textContent: '', dataset: {}, style: {}, innerHTML: '', disabled: false,
+            addEventListener(type, fn) { this[`on_${type}`] = fn; }
+        });
         return elements.get(id);
     };
     const currentUser = { id: '111-111', phone: '0811111111', name: 'Me' };
@@ -25,9 +29,43 @@ function setup({ user = null, fail = false, firebase = true } = {}) {
         isFirebaseEnabled: firebase, db, MOCK_USERS: user ? [user] : [],
         formatPhoneNumber: n => n, console: { error() {} }
     });
-    vm.runInContext(searchCode, context);
+    vm.runInContext(maskCode + searchCode + 'setupIdInputMask()', context);
     return { context, el };
 }
+
+test('mobile input accepts a full 10 digit phone and still formats a 6 digit ID', async () => {
+    const partner = { id: '222-222', name: 'Partner', phone: '0822222222', avatar: '' };
+    const env = setup({ user: partner });
+    const input = env.el('search-user-id');
+    for (const digit of partner.phone) {
+        input.value += digit;
+        input.on_input();
+    }
+    assert.equal(input.value, partner.phone);
+    await vm.runInContext('searchUser()', env.context);
+    assert.equal(env.context.state.searchResult, partner);
+    input.value = '222222';
+    input.on_input();
+    assert.equal(input.value, '222-222');
+    assert.equal(env.context.state.searchResult, null);
+    assert.equal(env.el('search-result-card').style.display, 'none');
+});
+
+test('editing the query cancels an in-flight partner result and restores search', async () => {
+    const env = setup();
+    let finish;
+    env.context.db = { collection: () => ({ doc: () => ({ get: () => new Promise(resolve => { finish = resolve; }) }) }) };
+    env.el('search-user-id').value = '222222';
+    const searching = vm.runInContext('searchUser()', env.context);
+    assert.equal(env.el('button').disabled, true);
+    env.el('search-user-id').value = '333333';
+    env.el('search-user-id').on_input();
+    assert.equal(env.el('button').disabled, false);
+    finish({ exists: true, data: () => ({ id: '222-222', name: 'Old result' }) });
+    await searching;
+    assert.equal(env.context.state.searchResult, null);
+    assert.equal(env.el('search-result-card').style.display, 'none');
+});
 
 async function search(env, value) {
     env.el('search-user-id').value = value;

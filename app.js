@@ -287,12 +287,15 @@ function setupIdInputMask() {
     const input = document.getElementById('search-user-id');
     if (!input) return;
     input.addEventListener('input', () => {
-        let val = input.value.replace(/\D/g, '');
-        if (val.length > 3) {
-            input.value = val.slice(0, 3) + '-' + val.slice(3, 6);
-        } else {
-            input.value = val.slice(0, 3);
-        }
+        const digits = input.value.replace(/\D/g, '').slice(0, 10);
+        input.value = digits.length > 6 ? digits
+            : digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
+        searchUserRequest++;
+        state.searchResult = null;
+        document.getElementById('search-result-card').style.display = 'none';
+        setSearchUserStatus('กดค้นหาเพื่อเลือกคู่ค้าตามข้อมูลที่กรอก');
+        const button = document.querySelector('.search-input-wrapper button');
+        if (button) { button.disabled = false; button.textContent = 'ค้นหา'; }
     });
 }
 
