@@ -2052,13 +2052,14 @@ function applyChatComposerState(room, userId) {
     const bannedUntil = Number(localStorage.getItem(banKey)) || 0;
     const isBanned = Date.now() < bannedUntil;
     const isCompleted = room.escrowStatus === 'released' || room.status === 'closed' || state.closedRooms.includes(room.id);
-    const disabled = isBanned || isCompleted;
+    const isParticipant = room.buyerId === userId || room.sellerId === userId;
+    const disabled = !isParticipant || isBanned || isCompleted;
     const preparingImage = chatImagePreparingKey === `${userId}:${room.id}`;
     const sendingHere = chatMessageSendingKey === `${userId}:${room.id}`;
     const sendingElsewhere = chatMessageSending && !sendingHere;
     const chatInput = document.getElementById('active-chat-input');
     const status = document.getElementById('chat-compose-status');
-    const reason = isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : '';
+    const reason = !isParticipant ? 'บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้' : isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : '';
     if (chatInput) {
         chatInput.disabled = disabled || sendingHere;
         chatInput.placeholder = reason || 'พิมพ์ข้อความเจรจา...';

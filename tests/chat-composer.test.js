@@ -90,3 +90,22 @@ test('sending in another room leaves typing available but disables send', () => 
     assert.equal(send.disabled, true);
     assert.match(el('chat-compose-status').textContent, /อีกห้อง/);
 });
+
+test('nonparticipant sees a disabled chat composer and permission message', () => {
+    const { el, send } = setup({ role: 'outsider' });
+    for (const id of ['active-chat-input', 'btn-bell-notify', 'btn-chat-img-upload', 'chat-img-file-input']) {
+        assert.equal(el(id).disabled, true);
+    }
+    assert.equal(send.disabled, true);
+    assert.equal(el('active-chat-input').value, '');
+    assert.match(el('chat-compose-status').textContent, /ไม่มีสิทธิ์/);
+});
+
+test('buyer and seller still have available chat controls in an open deal', () => {
+    for (const role of ['buyer', 'seller']) {
+        const { el, send } = setup({ role });
+        assert.equal(el('active-chat-input').disabled, false);
+        assert.equal(el('btn-chat-img-upload').disabled, false);
+        assert.equal(send.disabled, false);
+    }
+});
