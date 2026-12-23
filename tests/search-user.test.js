@@ -25,8 +25,8 @@ function setup({ user = null, fail = false, firebase = true } = {}) {
     };
     const context = vm.createContext({
         document: { getElementById: el, querySelector: () => el('button') },
-        state: { loggedInUser: currentUser, searchResult: null },
-        isFirebaseEnabled: firebase, db, auth: { currentUser: { isAnonymous: false } }, MOCK_USERS: user ? [user] : [],
+        state: { loggedInUser: currentUser, searchResult: null, sessionAuthUid: firebase ? 'auth-me' : null },
+        isFirebaseEnabled: firebase, db, auth: { currentUser: { uid: 'auth-me', isAnonymous: false } }, MOCK_USERS: user ? [user] : [],
         formatPhoneNumber: n => n, console: { error() {} }
     });
     vm.runInContext(maskCode + searchCode + 'setupIdInputMask()', context);
@@ -88,6 +88,15 @@ test('auth loss during a Firebase search cannot display a late partner result', 
     await searching;
     assert.equal(env.context.state.searchResult, null);
     assert.equal(env.el('search-result-card').style.display, 'none');
+    assert.match(env.el('search-user-status').textContent, /เข้าสู่ระบบ/);
+});
+
+test('a different signed-in Firebase UID cannot use the previous profile to search', async () => {
+    const env = setup();
+    env.context.auth.currentUser.uid = 'auth-other';
+    env.context.db = { collection() { throw Error('search must not reach Firestore'); } };
+    await search(env, '222222');
+    assert.equal(env.context.state.searchResult, null);
     assert.match(env.el('search-user-status').textContent, /เข้าสู่ระบบ/);
 });
 

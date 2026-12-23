@@ -30,9 +30,9 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
             return { id: 'new-room', collection() { return { add: async () => {} }; } };
         }
     };
-    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, searchResult: { id: 'them', name: 'Them' }, activeRoomId: null, rooms: [], archivedRooms: [], showArchived: false };
+    const state = { loggedInUser: { id: 'me', name: 'Me', phone: '0811111111', kycStatus: 'verified' }, sessionAuthUid: 'auth-me', searchResult: { id: 'them', name: 'Them' }, activeRoomId: null, rooms: [], archivedRooms: [], showArchived: false };
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, db: { collection: () => rooms }, auth: { currentUser: { isAnonymous: false } },
+        state, isFirebaseEnabled: true, db: { collection: () => rooms }, auth: { currentUser: { uid: 'auth-me', isAnonymous: false } },
         document: { getElementById: el, querySelectorAll: () => buttons, querySelector: () => null },
         setSearchUserStatus: (...args) => calls.status.push(args), changeAppTab: tab => calls.tabs.push(tab),
         selectRoom: id => calls.selected.push(id), renderDealsSidebar: () => { calls.sidebar++; },
@@ -54,6 +54,15 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.calls.adds.length, 0);
         assert.equal(env.state.searchResult, null);
         assert.equal(env.el('search-result-card').style.display, 'none');
+        assert.match(env.calls.status.at(-1)[0], /เข้าสู่ระบบ/);
+    });
+
+    test(`${role}: another signed-in UID cannot open a room from the previous profile`, async () => {
+        const env = setup({ role });
+        env.context.auth.currentUser.uid = 'auth-other';
+        await vm.runInContext(`initiateDeal('${role}')`, env.context);
+        assert.equal(env.calls.adds.length, 0);
+        assert.equal(env.state.searchResult, null);
         assert.match(env.calls.status.at(-1)[0], /เข้าสู่ระบบ/);
     });
 

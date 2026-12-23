@@ -739,7 +739,7 @@ async function handleUserSessionInit(identifier, displayName, photoURL) {
             user = querySnapshot.docs[0].data();
         }
         if (sessionInitUid !== signedIn.uid || auth.currentUser?.uid !== signedIn.uid) return;
-        enterMainApp(user);
+        enterMainApp(user, signedIn.uid);
     } catch (err) {
         if (sessionInitUid !== signedIn.uid) return;
         sessionInitUid = null;
@@ -910,8 +910,9 @@ function goBackToPhone() {
     document.getElementById('login-step-phone').classList.add('active');
 }
 
-function enterMainApp(user) {
+function enterMainApp(user, authUid = null) {
     state.loggedInUser = user;
+    state.sessionAuthUid = authUid;
     state.loginStep = 'app';
     
     // Save session for auto-login on refresh
@@ -987,6 +988,7 @@ function resetSessionState() {
     if (adminOnlineCountInterval) { clearInterval(adminOnlineCountInterval); adminOnlineCountInterval = null; }
     state.mySessionId = null;
     state.loggedInUser = null;
+    state.sessionAuthUid = null;
     state.loginStep = 'phone';
     state.rooms = [];
     state.activeRoomId = null;
@@ -1329,7 +1331,7 @@ async function searchUser() {
     const sessionUser = state.loggedInUser;
     state.searchResult = null;
     document.getElementById('search-result-card').style.display = 'none';
-    if (!sessionUser || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous))) {
+    if (!sessionUser || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid))) {
         setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนค้นหาคู่ค้า', true);
         return;
     }
@@ -1398,7 +1400,7 @@ async function searchUser() {
         }
 
         if (request !== searchUserRequest || state.loggedInUser !== sessionUser) return;
-        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous)) {
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
             setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนค้นหาคู่ค้า', true);
             return;
         }
@@ -1475,7 +1477,7 @@ async function initiateDeal(role) {
     const partner = state.searchResult;
     if (!partner || dealCreationPending || !['buyer', 'seller'].includes(role)) return;
     const initiator = state.loggedInUser;
-    if (!initiator || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous))) {
+    if (!initiator || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid))) {
         state.searchResult = null;
         document.getElementById('search-result-card').style.display = 'none';
         setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
@@ -1508,7 +1510,7 @@ async function initiateDeal(role) {
             const querySnapshot = await db.collection('rooms')
                 .where('ids', 'array-contains', initiator.id).get();
             if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
-            if (!auth?.currentUser || auth.currentUser.isAnonymous) {
+            if (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid) {
                 state.searchResult = null;
                 document.getElementById('search-result-card').style.display = 'none';
                 setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
@@ -1541,7 +1543,7 @@ async function initiateDeal(role) {
                 
                 const docRef = await db.collection('rooms').add(newDoc);
                 if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
-                if (!auth?.currentUser || auth.currentUser.isAnonymous) {
+                if (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid) {
                     state.searchResult = null;
                     document.getElementById('search-result-card').style.display = 'none';
                     setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);

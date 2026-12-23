@@ -84,7 +84,7 @@ test('admin phone alone does not reveal Firebase admin UI', () => {
 test('two Firebase login callbacks create only one profile and enter once', async () => {
     let reads = 0;
     let writes = 0;
-    let entries = 0;
+    const entries = [];
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     const currentUser = { uid: 'same-uid', email: 'buyer@example.com', isAnonymous: false };
@@ -95,7 +95,7 @@ test('two Firebase login callbacks create only one profile and enter once', asyn
             doc() { return { async set() { writes++; } }; }
         }; } },
         document: { getElementById: () => ({ style: {} }) },
-        enterMainApp: () => entries++, showToast() {}, console: { warn() {} }, Promise, Math
+        enterMainApp: (...args) => entries.push(args), showToast() {}, console: { warn() {} }, Promise, Math
     });
     vm.runInContext(initCode, context);
     const first = vm.runInContext("handleUserSessionInit('buyer@example.com')", context);
@@ -104,7 +104,8 @@ test('two Firebase login callbacks create only one profile and enter once', asyn
     await Promise.all([first, second]);
     assert.equal(reads, 1);
     assert.equal(writes, 1);
-    assert.equal(entries, 1);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0][1], 'same-uid');
 });
 
 test('profile write failure does not enter app and allows a retry', async () => {
