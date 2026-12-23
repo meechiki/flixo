@@ -5,13 +5,14 @@ const vm = require('node:vm');
 
 const kyc = fs.readFileSync('kyc.js', 'utf8');
 const code = kyc.slice(kyc.indexOf('async function refreshKycStatus()'), kyc.indexOf('function applyRealKycStatus()'));
+const reviewCode = kyc.slice(kyc.indexOf('async function openKycReview('), kyc.indexOf('async function adminResolveKyc('));
 
-function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin', initialAdmin = true } = {}) {
+function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin', initialAdmin = true, reviewOpen = false } = {}) {
     const adminTab = { style: { display: 'flex' } };
-    const modal = { style: { display: 'none' } };
-    const calls = { tabs: [], queue: 0, profile: 0, disputesClosed: 0, roomsReloaded: 0 };
+    const modal = { style: { display: reviewOpen ? 'flex' : 'none' } };
+    const calls = { tabs: [], queue: 0, profile: 0, disputesClosed: 0, roomsReloaded: 0, evidenceCleared: 0 };
     const kycState = { generation: 0, status: 'approved', isAdmin: initialAdmin, serviceChecked: true };
-    const state = { loggedInUser: { id: 'user-1' }, activeTab };
+    const state = { loggedInUser: { id: 'user-1' }, activeTab, kycQueue: [{ id: 'private' }] };
     const context = vm.createContext({
         kycState, state,
         kycCall: async () => { if (fail) throw Error('offline'); return { status, requestId: 'r1' }; },
@@ -19,20 +20,23 @@ function setup({ status = 'approved', claim = true, fail = false, activeTab = 'a
         kycError: () => 'บริการขัดข้อง',
         document: { getElementById: id => id === 'tab-admin' ? adminTab : modal },
         refreshKycQueue: () => calls.queue++, listenToAdminDisputes: () => calls.disputesClosed++, initRealtimeListeners: () => calls.roomsReloaded++, changeAppTab: tab => { calls.tabs.push(tab); state.activeTab = tab; },
-        renderProfileKyc: () => calls.profile++, renderKycStep() {}
+        renderProfileKyc: () => calls.profile++, renderKycStep() {}, clearKycEvidence: () => calls.evidenceCleared++
     });
     vm.runInContext(code, context);
-    return { context, kycState, state, adminTab, calls };
+    return { context, kycState, state, adminTab, modal, calls };
 }
 
-test('lost admin claim hides admin tab and returns to dashboard', async () => {
-    const env = setup({ claim: false });
+test('lost admin claim closes private evidence and returns to dashboard', async () => {
+    const env = setup({ claim: false, reviewOpen: true });
     await vm.runInContext('refreshKycStatus()', env.context);
     assert.equal(env.kycState.isAdmin, false);
     assert.equal(env.adminTab.style.display, 'none');
     assert.deepEqual(env.calls.tabs, ['dashboard']);
     assert.equal(env.calls.disputesClosed, 1);
     assert.equal(env.calls.roomsReloaded, 1);
+    assert.equal(env.calls.evidenceCleared, 1);
+    assert.equal(env.state.kycQueue.length, 0);
+    assert.equal(env.modal.style.display, 'none');
 });
 
 test('KYC service error fails closed for admin and verification state', async () => {
@@ -45,6 +49,7 @@ test('KYC service error fails closed for admin and verification state', async ()
     assert.equal(env.calls.disputesClosed, 1);
     assert.equal(env.calls.roomsReloaded, 1);
     assert.equal(env.calls.profile, 1);
+    assert.equal(env.calls.evidenceCleared, 1);
 });
 
 test('verified admin claim keeps access and refreshes queue', async () => {
@@ -65,4 +70,29 @@ test('newly granted admin claim reloads admin-scoped room and dispute listeners 
     assert.equal(env.calls.queue, 1);
     await vm.runInContext('refreshKycStatus()', env.context);
     assert.equal(env.calls.roomsReloaded, 1);
+});
+
+test('late evidence response cannot reopen a review after admin access is revoked', async () => {
+    let finish;
+    let opened = 0;
+    const fields = new Map();
+    const el = id => {
+        if (!fields.has(id)) fields.set(id, { textContent: '', src: '', value: '', checked: false });
+        return fields.get(id);
+    };
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: null };
+    const context = vm.createContext({
+        kycState, clearKycEvidence() {},
+        kycCall: () => new Promise(resolve => { finish = resolve; }),
+        document: { getElementById: el }, openModal() { opened++; }, showToast() {}
+    });
+    vm.runInContext(reviewCode, context);
+    const opening = vm.runInContext('openKycReview("request-1")', context);
+    kycState.isAdmin = false;
+    kycState.reviewGeneration++;
+    finish({ fullName: 'Private', idNumber: '1234567890123', images: ['private-image'] });
+    await opening;
+    assert.equal(opened, 0);
+    assert.equal(kycState.requestId, null);
+    assert.equal(el('kyc-evidence-name').textContent, '');
 });

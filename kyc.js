@@ -60,6 +60,13 @@ async function refreshKycStatus() {
         kycState.serviceChecked = true;
     }
     const adminTab = document.getElementById('tab-admin');
+    if (wasAdmin && !kycState.isAdmin) {
+        kycState.reviewGeneration = (kycState.reviewGeneration || 0) + 1;
+        state.kycQueue = [];
+        kycState.cursor = null;
+        clearKycEvidence();
+        document.getElementById('modal-kyc-review').style.display = 'none';
+    }
     if (!kycState.isAdmin && typeof listenToAdminDisputes === 'function') listenToAdminDisputes(false);
     if (wasAdmin !== kycState.isAdmin && state.loggedInUser && typeof initRealtimeListeners === 'function') initRealtimeListeners();
     if (adminTab) adminTab.style.display = kycState.isAdmin ? 'flex' : 'none';
@@ -281,11 +288,13 @@ function clearKycEvidence() {
     kycState.requestId = null;
 }
 async function openKycReview(id) {
+    if (!kycState.isAdmin) return;
     clearKycEvidence();
     const generation = kycState.generation;
+    const reviewGeneration = kycState.reviewGeneration || 0;
     try {
         const d = await kycCall('kycEvidence', { requestId: id });
-        if (generation !== kycState.generation) return;
+        if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || !kycState.isAdmin) return;
         kycState.requestId = id;
         document.getElementById('kyc-evidence-name').textContent = d.fullName;
         document.getElementById('kyc-evidence-id').textContent = d.idNumber;
