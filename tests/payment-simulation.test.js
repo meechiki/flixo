@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('function openPaymentQR('), app.indexOf('// Spec 1.3.1.10:'));
+
+function setup(firebaseEnabled) {
+    const room = { id: 'room-1', escrowStatus: 'none', escrowAmount: 0, messages: [] };
+    const notices = [];
+    const elements = new Map();
+    const el = id => {
+        if (!elements.has(id)) elements.set(id, { innerText: '', style: {} });
+        return elements.get(id);
+    };
+    let writes = 0;
+    const context = vm.createContext({
+        isFirebaseEnabled: firebaseEnabled,
+        state: { loggedInUser: { phone: '0811111111', kycStatus: 'verified' }, rooms: [room], activeRoomId: room.id },
+        db: { collection() { writes++; throw Error('Firestore write forbidden'); } },
+        window: {}, document: { getElementById: el },
+        showToast: (...args) => notices.push(args), hasAdminUiAccess: () => false, closeModal() {}, updateViews() {}, getFormattedTime: () => 'now',
+        Math, Date
+    });
+    vm.runInContext(code, context);
+    return { context, room, notices, el, writes: () => writes };
+}
+
+test('Firebase mode blocks both UI entry and direct simulation call without writing hold', () => {
+    const env = setup(true);
+    vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    vm.runInContext('simulateKycPaymentSuccess()', env.context);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.equal(env.room.escrowAmount, 0);
+    assert.equal(env.writes(), 0);
+    assert.equal(env.room.messages.length, 0);
+    assert.match(env.notices[0][0], /ยังไม่เปิดรับชำระเงินจริง/);
+});
+
+test('local prototype uses explicit simulated status and message', () => {
+    const env = setup(false);
+    vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    vm.runInContext('simulateKycPaymentSuccess()', env.context);
+    assert.equal(env.room.escrowStatus, 'held');
+    assert.equal(env.room.escrowAmount, 500);
+    assert.match(env.room.escrowMoneyState, /จำลอง/);
+    assert.match(env.room.messages[0].text, /ไม่มีการชำระหรือกักเงินจริง/);
+    assert.equal(env.writes(), 0);
+});
+
+test('old held room cannot trigger client-side automatic release', () => {
+    const releaseCode = app.slice(app.indexOf('function checkAutoReleaseEscrow('), app.indexOf('// Spec 1.3.5.3:'));
+    const context = vm.createContext({ isFirebaseEnabled: true, db: { collection() { throw Error('Unexpected write'); } } });
+    vm.runInContext(releaseCode, context);
+    vm.runInContext("checkAutoReleaseEscrow([{ id: 'old', escrowStatus: 'held', deliveredAt: 1 }])", context);
+});
+
+test('old held room cannot claim buyer-triggered payout in Firebase mode', () => {
+    const receiptCode = app.slice(app.indexOf('function confirmEscrowReceipt('), app.indexOf('// File base64 trigger for dispute'));
+    const env = setup(true);
+    env.room.escrowStatus = 'held';
+    vm.runInContext(receiptCode, env.context);
+    vm.runInContext("confirmEscrowReceipt('room-1')", env.context);
+    assert.equal(env.room.escrowStatus, 'held');
+    assert.equal(env.writes(), 0);
+    assert.match(env.notices.at(-1)[0], /ยังไม่เปิดการปล่อยเงิน/);
+});

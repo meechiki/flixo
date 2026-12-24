@@ -1,15 +1,7 @@
 /**
- * FLIXO - C2C Escrow & AI Dispute Filtering System
+ * FLIXO - C2C Escrow & Manual Dispute Reviewing System
  * Interactive Simulator Application Logic (v6 - Full Customizations)
  */
-
-// Typhoon API Key is loaded from config.js (git-ignored, never committed).
-// See config.example.js for the template.
-const TYPHOON_API_KEY = window.FLIXO_TYPHOON_API_KEY || "";
-
-// Thailand Post Track & Trace static token, same git-ignored config.js pattern.
-// When absent, checkSimulatedDeliveryStatus() falls back to the mock timer.
-const THAILANDPOST_TOKEN = window.FLIXO_THAILANDPOST_TOKEN || "";
 
 // Escapes user-supplied text before it is interpolated into innerHTML, to prevent stored XSS
 // via chat messages / product proposals (e.g. <img onerror=...> in a message or product name).
@@ -21,6 +13,16 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+// Build a quoted JavaScript argument inside a double-quoted HTML attribute.
+// JSON escaping protects the string literal; HTML escaping protects the tag.
+function inlineJsArgument(value) {
+    return escapeHtml(JSON.stringify(String(value)));
+}
+
+function safeChatImageSource(value) {
+    return typeof value === 'string' && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : '';
 }
 
 // Paste your Firebase Credentials here:
@@ -200,6 +202,20 @@ function updateOnlineUserCountDisplay() {
     if (statUsers && isFirebaseEnabled) statUsers.innerText = `${computeOnlineUserCount()} คน (ออนไลน์)`;
 }
 
+function handleFirebaseAuthState(user) {
+    if (user && !user.isAnonymous && (user.email || user.phoneNumber)) {
+        handleUserSessionInit(user.email || user.phoneNumber.replace(/^\+66/, '0'), user.displayName, user.photoURL);
+        return;
+    }
+    if (state.loggedInUser || state.loginStep === 'app') {
+        localStorage.removeItem('flixo_saved_session');
+        resetSessionState();
+    } else {
+        sessionInitUid = null;
+        document.getElementById('login-container').style.display = 'flex';
+    }
+}
+
 // Initial Setup
 window.addEventListener('DOMContentLoaded', () => {
     setupOtpAutofocus();
@@ -208,20 +224,12 @@ window.addEventListener('DOMContentLoaded', () => {
     // Check for saved session to auto-login
     try {
         const savedSession = localStorage.getItem('flixo_saved_session');
-        if (savedSession) {
+        if (savedSession && !isFirebaseEnabled) {
             document.getElementById('login-container').style.display = 'none'; // Prevent flash
             const data = JSON.parse(savedSession);
             handleUserSessionInit(data.identifier, data.displayName, data.photoURL);
         } else if (isFirebaseEnabled && typeof auth !== 'undefined' && auth) {
-            auth.onAuthStateChanged(user => {
-                // Anonymous sessions (used purely to satisfy Firestore auth,
-                // e.g. after the simulated-OTP login fallback) have no email
-                // or phone and must never be treated as a real identity here
-                // - doing so raced with the real login and hijacked it.
-                if (user && !user.isAnonymous && (user.email || user.phoneNumber)) {
-                    handleUserSessionInit(user.email || user.phoneNumber, user.displayName, user.photoURL);
-                }
-            });
+            auth.onAuthStateChanged(handleFirebaseAuthState);
         }
     } catch(e) { console.error("Auto login error:", e); }
 
@@ -279,12 +287,15 @@ function setupIdInputMask() {
     const input = document.getElementById('search-user-id');
     if (!input) return;
     input.addEventListener('input', () => {
-        let val = input.value.replace(/\D/g, '');
-        if (val.length > 3) {
-            input.value = val.slice(0, 3) + '-' + val.slice(3, 6);
-        } else {
-            input.value = val.slice(0, 3);
-        }
+        const digits = input.value.replace(/\D/g, '').slice(0, 10);
+        input.value = digits.length > 6 ? digits
+            : digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
+        searchUserRequest++;
+        state.searchResult = null;
+        document.getElementById('search-result-card').style.display = 'none';
+        setSearchUserStatus('กดค้นหาเพื่อเลือกคู่ค้าตามข้อมูลที่กรอก');
+        const button = document.querySelector('.search-input-wrapper button');
+        if (button) { button.disabled = false; button.textContent = 'ค้นหา'; }
     });
 }
 
@@ -366,9 +377,9 @@ const i18nDict = {
         pdpaAnd: " และ ",
         pdpaPolicy: "นโยบายความเป็นส่วนตัว (PDPA)",
         pdpaOf: " ของ FLIXO",
-        brandSub: "ระบบซื้อขาย C2C ที่ปลอดภัยที่สุด<br>ด้วย Escrow & AI Dispute",
+        brandSub: "เว็บต้นแบบซื้อขาย C2C<br>การเงินและ AI ยังไม่เปิดใช้จริง",
         featEscrow: "บัญชีตัวกลาง Escrow",
-        featAi: "AI คัดกรองข้อพิพาท",
+        featAi: "ข้อพิพาทรอตรวจโดยผู้ดูแล",
         featKyc: "ยืนยันตัวตน e-KYC",
         navHome: "หน้าหลัก",
         navChat: "ห้องแชท",
@@ -381,13 +392,13 @@ const i18nDict = {
         guideTitle: "<i class=\"fa-solid fa-rocket\"></i> วิธีการเริ่มต้นใช้งาน FLIXO",
         step1Title: "ค้นหา ID คู่สัญญา",
         step1Desc: "นำ ID อีกฝ่ายมากดค้นหา แล้วเลือกบทบาทผู้ซื้อหรือผู้ขาย",
-        step2Title: "โอนเงินเข้าตัวกลาง",
-        step2Desc: "ผู้ซื้อแสกน QR โอนเงินกักเก็บในระบบ Escrow ปลอดภัย 100%",
-        step3Title: "ส่งมอบ & รับเงิน",
-        step3Desc: "ส่งสินค้าในแชท เมื่อผู้ซื้อกดรับของ ระบบจะโอนเงินให้ผู้ขายทันที",
+        step2Title: "สร้างข้อเสนอในแชท",
+        step2Desc: "ผู้ขายส่งรายละเอียดและราคา ผู้ซื้อดูข้อเสนอได้ ยังไม่รับเงินจริง",
+        step3Title: "แจ้งข้อพิพาทเมื่อมีปัญหา",
+        step3Desc: "ผู้ซื้อและผู้ขายแจ้งข้อพิพาทพร้อมหลักฐานได้ การโอนเงินจริงยังไม่เปิดใช้",
         selectRole: "เลือกบทบาทของคุณในดีลนี้:",
         roleBuyer: "ฉันคือผู้ซื้อ",
-        roleBuyerDesc: "โอนเงินกักเก็บ Escrow",
+        roleBuyerDesc: "ดูข้อเสนอและแชทกับผู้ขาย",
         roleSeller: "ฉันคือผู้ขาย",
         roleSellerDesc: "ส่งใบเสนอราคา",
         profileInfoHead: "ข้อมูลส่วนตัว",
@@ -415,9 +426,9 @@ const i18nDict = {
         pdpaAnd: " and ",
         pdpaPolicy: "Privacy Policy (PDPA)",
         pdpaOf: "",
-        brandSub: "The most secure C2C trading platform<br>with Escrow & AI Dispute",
+        brandSub: "C2C trading prototype<br>Payments and AI are not live",
         featEscrow: "Escrow Vault Account",
-        featAi: "AI Dispute Filter",
+        featAi: "Manual Dispute Review",
         featKyc: "e-KYC Verification",
         navHome: "Dashboard",
         navChat: "Chat Rooms",
@@ -430,13 +441,13 @@ const i18nDict = {
         guideTitle: "<i class=\"fa-solid fa-rocket\"></i> How to Get Started with FLIXO",
         step1Title: "Search Partner ID",
         step1Desc: "Enter partner ID to search, then select Buyer or Seller role",
-        step2Title: "Deposit to Escrow",
-        step2Desc: "Buyer scans QR to deposit funds safely into Escrow vault",
-        step3Title: "Deliver & Payout",
-        step3Desc: "Deliver items in chat. Once Buyer confirms, payout is released",
+        step2Title: "Create an Offer in Chat",
+        step2Desc: "Seller sends a price proposal; real payments are unavailable",
+        step3Title: "Report a Dispute",
+        step3Desc: "Both parties can report a dispute; real payouts are unavailable",
         selectRole: "Select Your Role for This Deal:",
         roleBuyer: "I am the Buyer",
-        roleBuyerDesc: "Deposit funds into Escrow",
+        roleBuyerDesc: "Review offers and chat with seller",
         roleSeller: "I am the Seller",
         roleSellerDesc: "Create price proposal",
         profileInfoHead: "Profile Information",
@@ -688,72 +699,61 @@ function loginWithFacebook() {
     }
 }
 
-function handleUserSessionInit(identifier, displayName, photoURL) {
+let sessionInitUid = null;
+async function handleUserSessionInit(identifier, displayName, photoURL) {
     if (!identifier) identifier = 'unknown@flixo.com';
     const cleanId = identifier.toLowerCase();
-    const isEmail = cleanId.includes('@');
-    const searchField = isEmail ? 'email' : 'phone';
-
-    if (isFirebaseEnabled && db) {
-        // Phone-OTP logins (real or simulated-fallback) and the admin bypass never call a
-        // Firebase Auth sign-in method, so auth.currentUser is null and Firestore rejects
-        // every read/write with permission-denied. Sign in anonymously first so this path
-        // still carries a real auth session, same as the Google/Facebook popup logins do.
-        const ensureAuth = (auth && !auth.currentUser)
-            ? auth.signInAnonymously().catch(err => console.warn("Anonymous auth failed:", err))
-            : Promise.resolve();
-
-        ensureAuth.then(() => db.collection('users').where(searchField, '==', cleanId).get())
-            .then(querySnapshot => {
-                let user;
-                if (querySnapshot.empty) {
-                    if (cleanId === 'tawannatv@gmail.com' || cleanId === '0830158022' || cleanId === '0831058022') {
-                        user = {
-                            id: '000-001',
-                            name: 'FLIXO Administrator',
-                            [searchField]: cleanId,
-                            kycStatus: 'verified',
-                            avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=admin`
-                        };
-                    } else {
-                        const part1 = Math.floor(100 + Math.random() * 900).toString();
-                        const part2 = Math.floor(100 + Math.random() * 900).toString();
-                        const id = `${part1}-${part2}`;
-
-                        user = {
-                            id: id,
-                            name: displayName || `User ${id}`,
-                            [searchField]: cleanId,
-                            kycStatus: 'unverified',
-                            avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanId}`
-                        };
-                    }
-
-                    db.collection('users').doc(user.id).set(user, { merge: true })
-                        .then(() => { enterMainApp(user); })
-                        .catch(err => { console.warn("Failed to persist user profile:", err); enterMainApp(user); });
-                } else {
-                    user = querySnapshot.docs[0].data();
-                    if (cleanId === 'tawannatv@gmail.com' || cleanId === '0830158022' || cleanId === '0831058022') {
-                        user.kycStatus = 'verified';
-                        if (photoURL && user.avatar && user.avatar.includes('dicebear')) {
-                            user.avatar = photoURL;
-                            db.collection('users').doc(user.id).update({ avatar: photoURL });
-                        }
-                    }
-                    enterMainApp(user);
-                }
-            })
-            .catch(err => {
-                console.warn("Firestore access info:", err);
-                fallbackLocalLogin(cleanId, displayName, photoURL);
-            });
-    } else {
+    if (!isFirebaseEnabled) {
         fallbackLocalLogin(cleanId, displayName, photoURL);
+        return;
+    }
+
+    const signedIn = auth?.currentUser;
+    const authPhone = signedIn?.phoneNumber?.replace(/^\+66/, '0');
+    if (!signedIn?.uid || signedIn.isAnonymous || (signedIn.email?.toLowerCase() !== cleanId && authPhone !== cleanId)) {
+        showToast('กรุณาเข้าสู่ระบบด้วย Firebase Authentication ให้สำเร็จก่อน', 'error');
+        document.getElementById('login-container').style.display = 'flex';
+        return;
+    }
+    if (sessionInitUid === signedIn.uid) return;
+    sessionInitUid = signedIn.uid;
+
+    const searchField = cleanId.includes('@') ? 'email' : 'phone';
+    try {
+        if (!db) throw new Error('Firestore unavailable');
+        const querySnapshot = await db.collection('users').where(searchField, '==', cleanId).get();
+        let user;
+        if (querySnapshot.empty) {
+            const part1 = Math.floor(100 + Math.random() * 900).toString();
+            const part2 = Math.floor(100 + Math.random() * 900).toString();
+            const id = `${part1}-${part2}`;
+            user = {
+                id,
+                name: displayName || `User ${id}`,
+                [searchField]: cleanId,
+                kycStatus: 'unverified',
+                avatar: photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanId}`
+            };
+            await db.collection('users').doc(id).set(user, { merge: true });
+        } else {
+            user = querySnapshot.docs[0].data();
+        }
+        if (sessionInitUid !== signedIn.uid || auth.currentUser?.uid !== signedIn.uid) return;
+        enterMainApp(user, signedIn.uid);
+    } catch (err) {
+        if (sessionInitUid !== signedIn.uid) return;
+        sessionInitUid = null;
+        console.warn('Firestore profile initialization failed:', err);
+        showToast('โหลดบัญชีจาก Firestore ไม่สำเร็จ กรุณาลองใหม่', 'error');
+        document.getElementById('login-container').style.display = 'flex';
     }
 }
 
 function fallbackLocalLogin(identifier, displayName, photoURL) {
+    if (isFirebaseEnabled) {
+        showToast('โหมดจำลองใช้ได้เฉพาะเมื่อไม่เชื่อม Firebase', 'error');
+        return;
+    }
     const isEmail = identifier.includes('@');
     const searchField = isEmail ? 'email' : 'phone';
 
@@ -808,12 +808,6 @@ function requestOtp() {
         return;
     }
     
-    if (phone === '0830158022' || phone === '0831058022') {
-        showToast('🔓 [Admin Bypass]: เข้าสู่ระบบแอดมินทันทีโดยไม่ใช้ OTP', 'success');
-        handleUserSessionInit(phone);
-        return;
-    }
-    
     if (isFirebaseEnabled && auth) {
         const formattedPhone = '+66' + phone.replace(/^0/, '');
         setupRecaptcha();
@@ -836,20 +830,14 @@ function requestOtp() {
                 btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> รับรหัส OTP';
                 btn.disabled = false;
                 recaptchaVerifier = null;
-                console.warn("Firebase SMS auth error, switching to simulation OTP:", err);
-                
-                const otp = Math.floor(100000 + Math.random() * 900000).toString();
-                state.otpCode = otp;
-                document.getElementById('otp-phone-display').innerText = formatPhoneNumber(phone);
-                document.getElementById('login-step-phone').classList.remove('active');
-                document.getElementById('login-step-otp').classList.add('active');
-                setTimeout(() => {
-                    triggerSmsNotification(otp);
-                    const otpInput = document.getElementById('otp-single-input');
-                    if (otpInput) { otpInput.value = ''; otpInput.focus(); }
-                }, 400);
+                console.warn('Firebase SMS auth error:', err);
+                showToast('ส่ง OTP ไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
             });
     } else {
+        if (isFirebaseEnabled) {
+            showToast('ระบบยืนยัน OTP ยังไม่พร้อม กรุณาลองใหม่ภายหลัง', 'error');
+            return;
+        }
         const otp = Math.floor(100000 + Math.random() * 900000).toString();
         state.otpCode = otp;
         document.getElementById('otp-phone-display').innerText = formatPhoneNumber(phone);
@@ -899,6 +887,10 @@ function verifyOtp() {
                 if (otpInput) { otpInput.value = ''; otpInput.focus(); }
             });
     } else {
+        if (isFirebaseEnabled) {
+            showToast('ยังไม่มีคำขอ OTP ที่ Firebase ยืนยัน กรุณาขอรหัสใหม่', 'error');
+            return;
+        }
         if (entered !== state.otpCode) {
             alert('รหัส OTP ไม่ถูกต้อง ดูรหัสจากป๊อปอัปสีส้มด้านบนหน้าจอ');
             if (otpInput) { otpInput.value = ''; otpInput.focus(); }
@@ -918,8 +910,9 @@ function goBackToPhone() {
     document.getElementById('login-step-phone').classList.add('active');
 }
 
-function enterMainApp(user) {
+function enterMainApp(user, authUid = null) {
     state.loggedInUser = user;
+    state.sessionAuthUid = authUid;
     state.loginStep = 'app';
     
     // Save session for auto-login on refresh
@@ -988,18 +981,27 @@ function enterMainApp(user) {
 }
 
 function resetSessionState() {
+    sessionInitUid = null;
     stopKycSession();
     unsubscribeAllListeners();
     stopPresenceHeartbeat();
     if (adminOnlineCountInterval) { clearInterval(adminOnlineCountInterval); adminOnlineCountInterval = null; }
     state.mySessionId = null;
     state.loggedInUser = null;
+    state.sessionAuthUid = null;
     state.loginStep = 'phone';
     state.rooms = [];
     state.activeRoomId = null;
+    state.activeRoomMessages = [];
+    state.disputes = [];
+    state.activeDisputeId = null;
+    state.adminDisputeMessages = [];
+    state.kycQueue = [];
     state.searchQuery = '';
     state.searchResult = null;
     state.archivedRooms = [];
+    clearPendingSearchedDeal();
+    searchedDealOpenError = '';
     state.pinnedRooms = [];
     state.closedRooms = [];
     state.deletedRooms = [];
@@ -1039,64 +1041,109 @@ function formatPhoneNumber(num) {
 
 // ==========================================================================
 // Database Synchronizers (Multiplayer Realtime vs Fallback Local)
+// UI convenience only. Real admin authorization must be enforced by the backend.
+function hasAdminUiAccess() {
+    if (!state.loggedInUser) return false;
+    if (isFirebaseEnabled) return kycState.isAdmin === true;
+    return state.loggedInUser.id === '000-001' || ['0830158022', '0831058022'].includes(state.loggedInUser.phone);
+}
+
 // ==========================================================================
 
+let roomsListenerRequest = 0;
+let roomsLoadState = 'ready';
+let pendingSearchedDeal = null;
+let searchedDealOpenError = '';
+function clearPendingSearchedDeal() {
+    if (pendingSearchedDeal?.timer) clearTimeout(pendingSearchedDeal.timer);
+    pendingSearchedDeal = null;
+}
 function initRealtimeListeners() {
     if (!isFirebaseEnabled || !state.loggedInUser) return;
+    const request = ++roomsListenerRequest;
+    const sessionUser = state.loggedInUser;
+    if (activeUnsubscribers.rooms) activeUnsubscribers.rooms();
+    if (activeUnsubscribers.users) activeUnsubscribers.users();
+    activeUnsubscribers.rooms = null;
+    activeUnsubscribers.users = null;
+    roomsLoadState = 'loading';
+    renderDealsSidebar();
     try {
-        const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022' || state.loggedInUser.id === '000-001';
+        const isAdmin = hasAdminUiAccess();
         
         // 1. Listen to Deals (All rooms for admin, or user-specific rooms for regular members)
         let roomsRef = db.collection('rooms');
-        let roomsQuery = isAdmin ? roomsRef : roomsRef.where('ids', 'array-contains', state.loggedInUser.id);
+        let roomsQuery = isAdmin ? roomsRef : roomsRef.where('ids', 'array-contains', sessionUser.id);
         
         activeUnsubscribers.rooms = roomsQuery.onSnapshot(snapshot => {
+            if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser || (isAdmin && !hasAdminUiAccess())) return;
             let roomsList = [];
             snapshot.forEach(doc => {
                 const data = doc.data();
                 data.id = doc.id;
-                data.activeRole = (data.buyerId === state.loggedInUser.id) ? 'buyer' : 'seller';
+                data.activeRole = (data.buyerId === sessionUser.id) ? 'buyer' : 'seller';
                 roomsList.push(data);
             });
+            roomsLoadState = 'ready';
             state.rooms = roomsList;
 
-            // Auto-select room if none is currently selected and rooms exist
-            if (!state.activeRoomId && roomsList.length > 0) {
-                state.activeRoomId = roomsList[0].id;
+            const previousRoomId = state.activeRoomId;
+            if (!roomsList.some(room => room.id === state.activeRoomId && (room.buyerId === sessionUser.id || room.sellerId === sessionUser.id))) {
+                state.activeRoomId = roomsList.find(room => room.buyerId === sessionUser.id || room.sellerId === sessionUser.id)?.id || null;
+                state.activeRoomMessages = [];
+            }
+            const searchedRoom = pendingSearchedDeal?.user === sessionUser
+                ? roomsList.find(room => room.id === pendingSearchedDeal.id && (room.buyerId === sessionUser.id || room.sellerId === sessionUser.id))
+                : null;
+            if (searchedRoom) {
+                state.activeRoomId = searchedRoom.id;
+                state.showArchived = state.archivedRooms.includes(searchedRoom.id);
+                clearPendingSearchedDeal();
+            }
+            if (previousRoomId && previousRoomId !== state.activeRoomId) showMobileDealList();
+            if (!state.activeRoomId && activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+                chatMessageListenerRequest++;
             }
 
             // Re-render sidebar, active chat details & admin panel
             renderDealsSidebar();
             renderDealChatWindow();
+            if (searchedRoom) document.getElementById('panel-deals').classList.add('mobile-room-open');
+            if (state.activeRoomId && state.activeRoomId !== previousRoomId) listenToActiveChatMessages(state.activeRoomId);
             if (isAdmin) renderAdminPanel();
 
-            checkSimulatedDeliveryStatus(roomsList);
             checkAutoReleaseEscrow(roomsList);
         }, err => {
+            if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser) return;
             console.error("Rooms listener error:", err);
+            roomsLoadState = 'error';
+            clearPendingSearchedDeal();
+            state.rooms = [];
+            const hadActiveRoom = !!state.activeRoomId;
+            state.activeRoomId = null;
+            state.activeRoomMessages = [];
+            if (hadActiveRoom) showMobileDealList();
+            if (activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+                chatMessageListenerRequest++;
+            }
+            renderDealsSidebar();
+            renderDealChatWindow();
         });
             
         // KYC is accessed only through authenticated callable functions.
-        // 3. Listen to Admin Dispute Tickets List
-        activeUnsubscribers.disputes = db.collection('disputes')
-            .onSnapshot(snapshot => {
-                let list = [];
-                snapshot.forEach(doc => {
-                    const data = doc.data();
-                    data.id = doc.id;
-                    list.push(data);
-                });
-                state.disputes = list;
-                renderAdminPanel();
-
-                cleanupOldDisputes(list);
-            });
+        // Dispute evidence and callback details belong only in the admin queue.
+        listenToAdminDisputes(isAdmin);
 
         // 4. Spec 1.3.4.1: presence for the admin dashboard's online-user count.
         // Every user's client writes a `lastActiveAt` heartbeat (startPresenceHeartbeat);
         // admins listen to the whole users collection and count who's recently active.
         if (isAdmin) {
             activeUnsubscribers.users = db.collection('users').onSnapshot(snapshot => {
+                if (request !== roomsListenerRequest || state.loggedInUser !== sessionUser || !hasAdminUiAccess()) return;
                 const list = [];
                 snapshot.forEach(doc => list.push(doc.data()));
                 state_allUsersPresence = list;
@@ -1110,10 +1157,61 @@ function initRealtimeListeners() {
         }
     } catch(e) {
         console.warn("initRealtimeListeners error caught safely:", e);
+        if (request === roomsListenerRequest && state.loggedInUser === sessionUser) {
+            roomsLoadState = 'error';
+            clearPendingSearchedDeal();
+            const hadActiveRoom = !!state.activeRoomId;
+            state.rooms = [];
+            state.activeRoomId = null;
+            state.activeRoomMessages = [];
+            if (activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+                chatMessageListenerRequest++;
+            }
+            if (hadActiveRoom) showMobileDealList();
+            renderDealsSidebar();
+            renderDealChatWindow();
+        }
     }
 }
 
+let adminDisputeListenerRequest = 0;
+let adminDisputeMessageRequest = 0;
+function listenToAdminDisputes(isAdmin) {
+    const request = ++adminDisputeListenerRequest;
+    adminDisputeMessageRequest++;
+    if (activeUnsubscribers.disputes) {
+        activeUnsubscribers.disputes();
+        activeUnsubscribers.disputes = null;
+    }
+    state.disputes = [];
+    state.activeDisputeId = null;
+    state.adminDisputeMessages = [];
+    state.adminDisputeLogsState = 'ready';
+    if (!isAdmin || !db) return;
+    activeUnsubscribers.disputes = db.collection('disputes').onSnapshot(snapshot => {
+        if (request !== adminDisputeListenerRequest || !hasAdminUiAccess()) return;
+        const list = [];
+        snapshot.forEach(doc => list.push({ ...doc.data(), id: doc.id }));
+        state.disputes = list;
+        renderAdminPanel();
+    }, err => {
+        if (request !== adminDisputeListenerRequest) return;
+        console.error('Admin disputes listener failed:', err);
+        state.disputes = [];
+        state.activeDisputeId = null;
+        state.adminDisputeMessages = [];
+        state.adminDisputeLogsState = 'error';
+        renderAdminPanel();
+    });
+}
+
 function unsubscribeAllListeners() {
+    roomsListenerRequest++;
+    adminDisputeListenerRequest++;
+    adminDisputeMessageRequest++;
+    chatMessageListenerRequest++;
     for (let key in activeUnsubscribers) {
         if (activeUnsubscribers[key]) {
             activeUnsubscribers[key]();
@@ -1122,149 +1220,40 @@ function unsubscribeAllListeners() {
     }
 }
 
-// Spec 1.3.1.5: in-platform parcel tracking via Thailand Post's real Track &
-// Trace API (https://track.thailandpost.co.th/developerGuide). Two-step auth:
-// exchange the long-lived static token (THAILANDPOST_TOKEN, from config.js —
-// NEVER hardcode it here) for a ~1-month temporary token, then use that
-// temporary token to query /track. If THAILANDPOST_TOKEN isn't configured, or
-// the live call fails for any reason (network, CORS — this API may not permit
-// direct browser calls; a small server-side proxy would be the production
-// fix), this silently falls back to a simulated transit timer so the rest of
-// the app (which treats `deliveredAt` as carrier-reported truth, never a
-// seller-entered date) keeps working either way.
-const THAILANDPOST_API_BASE = 'https://trackapi.thailandpost.co.th/post/api/v1';
-let _thailandPostTempToken = null;
-let _thailandPostTempTokenExpiresAt = 0;
-
-async function getThailandPostToken() {
-    if (_thailandPostTempToken && Date.now() < _thailandPostTempTokenExpiresAt) {
-        return _thailandPostTempToken;
-    }
-    const response = await fetch(`${THAILANDPOST_API_BASE}/authenticate/token`, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Token ${THAILANDPOST_TOKEN}`,
-            'Content-Type': 'application/json'
-        }
-    });
-    if (!response.ok) throw new Error('Thailand Post auth failed: ' + response.status);
-    const data = await response.json();
-    _thailandPostTempToken = data.token;
-    _thailandPostTempTokenExpiresAt = Date.now() + 25 * 24 * 60 * 60 * 1000; // refresh a few days before the ~1-month expiry
-    return _thailandPostTempToken;
-}
-
-// Returns { delivered: boolean } for one tracking number, using the real API.
-async function fetchThailandPostStatus(trackingNumber) {
-    const token = await getThailandPostToken();
-    const response = await fetch(`${THAILANDPOST_API_BASE}/track`, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Token ${token}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ status: 'all', language: 'TH', barcode: [trackingNumber] })
-    });
-    if (!response.ok) throw new Error('Thailand Post track failed: ' + response.status);
-    const data = await response.json();
-    const events = (data.response && data.response.items && data.response.items[trackingNumber]) || [];
-    const delivered = events.some(e => e.delivery_status === 'S' || e.status === '501');
-    return { delivered };
-}
-
-const MOCK_CARRIER_TRANSIT_MS = 2 * 24 * 60 * 60 * 1000; // fallback simulated time-in-transit before "delivered"
-
-async function checkDeliveryStatusForRoom(room) {
-    if (room.escrowStatus !== 'held' || !room.trackingSubmittedAt || room.deliveredAt) return;
-
-    let isDelivered = false;
-    let statusNote = `${room.trackingCarrier === 'thpost' ? 'ไปรษณีย์ไทย' : 'ระบบขนส่ง'} รายงานว่านำจ่ายสำเร็จแล้ว`;
-
-    if (THAILANDPOST_TOKEN && room.trackingCarrier === 'thpost' && room.trackingNumber) {
-        try {
-            const result = await fetchThailandPostStatus(room.trackingNumber);
-            isDelivered = result.delivered;
-        } catch (err) {
-            console.warn('Thailand Post live status check failed, falling back to simulated timer:', err);
-        }
-    }
-
-    if (!isDelivered && (Date.now() - room.trackingSubmittedAt) > MOCK_CARRIER_TRANSIT_MS) {
-        isDelivered = true;
-        statusNote += ' (จำลอง)';
-    }
-
-    if (!isDelivered) return;
-
-    await db.collection('rooms').doc(room.id).update({ deliveredAt: Date.now() });
-    await db.collection('rooms').doc(room.id).collection('messages').add({
-        sender: 'system',
-        text: `📦 [สถานะพัสดุ]: ${statusNote} กรุณาตรวจสอบสินค้าและกดยืนยันรับสินค้า`,
-        timestamp: getFormattedTime(),
-        clientTimestamp: Date.now(),
-        serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-        isSystem: true
-    });
-}
-
-function checkSimulatedDeliveryStatus(rooms) {
-    if (!isFirebaseEnabled || !db) return;
-    rooms.forEach(room => {
-        checkDeliveryStatusForRoom(room).catch(err => console.warn('Delivery status check failed:', err));
-    });
-}
-
-// Spec 1.3.1.6: if the buyer never confirms receipt, release funds to the
-// seller automatically 4 days after the CARRIER reports the parcel as
-// delivered (room.deliveredAt, set by checkSimulatedDeliveryStatus above) —
-// not from when the seller submitted the tracking number. There is no
-// backend/scheduled job in this static app, so this runs opportunistically
-// whenever any party's client (buyer, seller, or admin) receives a fresh
-// rooms snapshot.
-const AUTO_RELEASE_MS = 4 * 24 * 60 * 60 * 1000;
+// Delivery confirmation and any four-day release must be handled by a trusted
+// server after verifying carrier events. A browser must never infer delivery
+// from elapsed time or write deliveredAt based on a tracking number alone.
 function checkAutoReleaseEscrow(rooms) {
-    if (!isFirebaseEnabled || !db) return;
-    rooms.forEach(room => {
-        if (room.escrowStatus === 'held' && room.deliveredAt && (Date.now() - room.deliveredAt) > AUTO_RELEASE_MS) {
-            db.collection('rooms').doc(room.id).update({
-                escrowStatus: 'released',
-                status: 'closed',
-                escrowMoneyState: 'ระบบปล่อยเงินอัตโนมัติ (ผู้ซื้อไม่ยืนยันภายใน 4 วันหลังพัสดุนำจ่ายสำเร็จ)'
-            }).then(() => {
-                db.collection('rooms').doc(room.id).collection('messages').add({
-                    sender: 'system',
-                    text: `🔒 [ระบบตัวกลาง]: ครบกำหนด 4 วันหลังพัสดุนำจ่ายสำเร็จโดยไม่มีการยืนยันรับสินค้า ระบบปล่อยเงิน ฿${(room.escrowAmount || 0).toLocaleString()} ให้ผู้ขายโดยอัตโนมัติ และปิดห้องแชทถาวร (สถานะนำจ่ายสำเร็จจากผู้ให้บริการขนส่งใช้เป็นหลักฐานประกอบการพิจารณาหากมีข้อพิพาทภายหลัง)`,
-                    timestamp: getFormattedTime(),
-                    clientTimestamp: Date.now(),
-                    serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                    isSystem: true,
-                    escrowState: 'released'
-                });
-            }).catch(err => console.warn('Auto-release failed:', err));
-        }
-    });
+    // Deliberately disabled until a server scheduler can verify delivery,
+    // disputes and provider-controlled payout. Client timestamps prove none of these.
 }
 
-// Spec 1.3.5.3: dispute records are purged 90 days after they were resolved.
-const DISPUTE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-function cleanupOldDisputes(disputes) {
-    if (!isFirebaseEnabled || !db) return;
-    disputes.forEach(d => {
-        const isResolved = d.status === 'resolved_refunded' || d.status === 'resolved_released';
-        if (isResolved && d.resolvedAt && (Date.now() - d.resolvedAt) > DISPUTE_RETENTION_MS) {
-            db.collection('disputes').doc(d.id).delete().catch(err => console.warn('Dispute cleanup failed:', err));
-        }
-    });
-}
+// Retention needs a trusted server job and reviewed policy. Browsers never
+// delete dispute records based on local clocks or fields from a client snapshot.
 
 // Setup real-time listener for current chat room messages (using clientTimestamp to prevent local null timestamp bugs)
+let chatMessageListenerRequest = 0;
+let chatMessagesLoadState = 'ready';
+function retryActiveChatMessages() {
+    if (state.activeRoomId) listenToActiveChatMessages(state.activeRoomId);
+}
 function listenToActiveChatMessages(roomId) {
+    const request = ++chatMessageListenerRequest;
     if (activeUnsubscribers.messages) {
         activeUnsubscribers.messages();
         activeUnsubscribers.messages = null;
     }
+    const room = state.rooms.find(r => r.id === roomId);
+    const userId = state.loggedInUser?.id;
+    if (!room || (room.buyerId !== userId && room.sellerId !== userId)) {
+        state.activeRoomMessages = [];
+        chatMessagesLoadState = 'ready';
+        renderDealChatWindow();
+        return;
+    }
     
     if (!isFirebaseEnabled) {
+        chatMessagesLoadState = 'ready';
         const room = state.rooms.find(r => r.id === roomId);
         state.activeRoomMessages = room ? room.messages : [];
         // Always render the full chat window (so input area / disabled state is up-to-date)
@@ -1274,16 +1263,40 @@ function listenToActiveChatMessages(roomId) {
     }
     
     // Firebase path: render window frame first so input area appears
+    state.activeRoomMessages = [];
+    chatMessagesLoadState = 'loading';
     renderDealChatWindow();
+    renderActiveChatMessagesUI();
     
+    if (!db) {
+        chatMessagesLoadState = 'error';
+        renderActiveChatMessagesUI();
+        return;
+    }
     activeUnsubscribers.messages = db.collection('rooms').doc(roomId)
         .collection('messages').orderBy('clientTimestamp')
         .onSnapshot(snapshot => {
+            if (request !== chatMessageListenerRequest || state.activeRoomId !== roomId) return;
+            const currentRoom = state.rooms.find(r => r.id === roomId);
+            if (!currentRoom || (currentRoom.buyerId !== state.loggedInUser?.id && currentRoom.sellerId !== state.loggedInUser?.id)) {
+                state.activeRoomMessages = [];
+                activeUnsubscribers.messages?.();
+                activeUnsubscribers.messages = null;
+                renderDealChatWindow();
+                return;
+            }
             let msgs = [];
             snapshot.forEach(doc => {
-                msgs.push(doc.data());
+                msgs.push({ ...doc.data(), id: doc.id });
             });
             state.activeRoomMessages = msgs;
+            chatMessagesLoadState = 'ready';
+            renderActiveChatMessagesUI();
+        }, err => {
+            if (request !== chatMessageListenerRequest || state.activeRoomId !== roomId) return;
+            console.error('Loading chat messages failed:', err);
+            state.activeRoomMessages = [];
+            chatMessagesLoadState = 'error';
             renderActiveChatMessagesUI();
         });
 }
@@ -1303,10 +1316,27 @@ function handleSearchKeypress(event) {
     }
 }
 
+let searchUserRequest = 0;
+function setSearchUserStatus(message, error = false) {
+    const status = document.getElementById('search-user-status');
+    if (status) {
+        status.textContent = message;
+        status.dataset.error = String(error);
+    }
+}
+
 async function searchUser() {
     const rawInput = document.getElementById('search-user-id').value.trim();
-    if (!rawInput) {
-        showToast('❌ กรุณากรอก ID คู่ค้า หรือเบอร์โทรศัพท์', 'error');
+    const request = ++searchUserRequest;
+    const sessionUser = state.loggedInUser;
+    state.searchResult = null;
+    document.getElementById('search-result-card').style.display = 'none';
+    if (!sessionUser || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid))) {
+        setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนค้นหาคู่ค้า', true);
+        return;
+    }
+    if (!/^\d{3}-?\d{3}$/.test(rawInput) && !/^\d{10}$/.test(rawInput)) {
+        setSearchUserStatus('กรอก ID 6 หลัก (เช่น 123-456) หรือเบอร์โทรศัพท์ 10 หลัก', true);
         return;
     }
     
@@ -1317,12 +1347,13 @@ async function searchUser() {
         formattedId = `${digitsOnly.slice(0, 3)}-${digitsOnly.slice(3)}`;
     }
     
-    if (formattedId === state.loggedInUser.id || rawInput === state.loggedInUser.id || (state.loggedInUser.phone && rawInput === state.loggedInUser.phone)) {
-        showToast('❌ ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', 'error');
+    if (formattedId === sessionUser?.id || rawInput === sessionUser?.id || (sessionUser?.phone && rawInput === sessionUser.phone)) {
+        setSearchUserStatus('ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', true);
         return;
     }
 
     const btnSearch = document.querySelector('.search-input-wrapper button');
+    setSearchUserStatus('กำลังค้นหาคู่ค้า…');
     if (btnSearch) {
         btnSearch.disabled = true;
         btnSearch.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ค้นหา...';
@@ -1331,6 +1362,7 @@ async function searchUser() {
     try {
         let foundUser = null;
 
+        if (isFirebaseEnabled && !db) throw new Error('Firestore unavailable');
         if (isFirebaseEnabled && db) {
             // 1. Check doc ID directly
             let docSnap = await db.collection('users').doc(formattedId).get();
@@ -1360,43 +1392,33 @@ async function searchUser() {
                 }
             }
 
-            // 4. Query by 'email' field
-            if (!foundUser) {
-                let qSnap = await db.collection('users').where('email', '==', rawInput).get();
-                if (qSnap && !qSnap.empty) {
-                    foundUser = qSnap.docs[0].data();
-                }
-            }
         }
 
-        // Check local MOCK_USERS if needed
-        if (!foundUser && typeof MOCK_USERS !== 'undefined' && MOCK_USERS.length > 0) {
+        // Local-only prototype accounts are never presented as real Firebase users.
+        if (!isFirebaseEnabled && !foundUser && typeof MOCK_USERS !== 'undefined' && MOCK_USERS.length > 0) {
             foundUser = MOCK_USERS.find(u => u.id === formattedId || u.id === rawInput || u.phone === rawInput);
         }
 
-        // Fallback: If formattedId matches valid ID pattern or phone digits, create partner profile dynamically
-        if (!foundUser && (digitsOnly.length === 6 || rawInput.includes('-') || digitsOnly.length === 10)) {
-            const partnerId = formattedId.length === 7 ? formattedId : (digitsOnly.length === 6 ? `${digitsOnly.slice(0,3)}-${digitsOnly.slice(3)}` : `ID-${digitsOnly.slice(-6)}`);
-            foundUser = {
-                id: partnerId,
-                name: digitsOnly.length === 10 ? `คู่ค้าเบอร์ ${formatPhoneNumber(digitsOnly)}` : `สมาชิกคู่ค้า ID ${partnerId}`,
-                phone: digitsOnly.length === 10 ? digitsOnly : '0800000000',
-                kycStatus: 'verified',
-                avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`
-            };
+        if (request !== searchUserRequest || state.loggedInUser !== sessionUser) return;
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนค้นหาคู่ค้า', true);
+            return;
         }
-
+        if (foundUser && foundUser.id === sessionUser?.id) {
+            setSearchUserStatus('ไม่สามารถเปิดดีลซื้อขายกับตัวเองได้', true);
+            return;
+        }
         if (foundUser) {
             showSearchResult(foundUser);
-            showToast('✅ ค้นพบข้อมูลสมาชิกคู่ค้าแล้ว', 'success');
+            setSearchUserStatus(`พบคู่ค้า ${foundUser.name || foundUser.id} เลือกบทบาทของคุณด้านล่าง`);
         } else {
-            showToast('❌ ไม่พบสมาชิก ID นี้ในระบบ กรุณาตรวจสอบรหัสอีกครั้ง', 'error');
+            setSearchUserStatus('ไม่พบคู่ค้าในระบบ กรุณาตรวจสอบ ID หรือเบอร์โทรศัพท์', true);
         }
     } catch (err) {
         console.error("Search error:", err);
-        showToast('❌ เกิดข้อผิดพลาดในการค้นหา', 'error');
+        if (request === searchUserRequest && state.loggedInUser === sessionUser) setSearchUserStatus('ค้นหาไม่สำเร็จ กรุณาลองอีกครั้ง', true);
     } finally {
-        if (btnSearch) {
+        if (btnSearch && request === searchUserRequest) {
             btnSearch.disabled = false;
             btnSearch.innerHTML = 'ค้นหา';
         }
@@ -1408,15 +1430,15 @@ function showSearchResult(user) {
     
     document.getElementById('result-user-avatar').src = user.avatar;
     document.getElementById('result-user-name').innerText = user.name;
-    document.getElementById('result-user-id-text').innerText = `ID: ${user.id} (${formatPhoneNumber(user.phone)})`;
+    document.getElementById('result-user-id-text').innerText = `ID: ${user.id}${user.phone ? ` (${formatPhoneNumber(user.phone)})` : ''}`;
     
     const kycBadge = document.getElementById('result-user-kyc');
-    if (user.kycStatus === 'verified') {
+    if (!isFirebaseEnabled && user.kycStatus === 'verified') {
         kycBadge.className = 'badge badge-outline status-green';
-        kycBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> ยืนยัน e-KYC แล้ว';
+        kycBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> ยืนยันจำลอง';
     } else {
         kycBadge.className = 'badge badge-outline status-red';
-        kycBadge.innerHTML = '<i class="fa-solid fa-circle-xmark"></i> ยังไม่ยืนยัน e-KYC';
+        kycBadge.innerHTML = isFirebaseEnabled ? '<i class="fa-solid fa-circle-info"></i> ยังตรวจ KYC คู่ค้าจากเซิร์ฟเวอร์ไม่ได้' : '<i class="fa-solid fa-circle-xmark"></i> ยังไม่ยืนยันจำลอง';
     }
     
     document.getElementById('search-result-card').style.display = 'block';
@@ -1424,12 +1446,46 @@ function showSearchResult(user) {
     if (inst) inst.style.display = 'none';
 }
 
-function initiateDeal(role) {
+let dealCreationPending = false;
+function openSearchedDeal(roomId) {
+    const user = state.loggedInUser;
+    clearPendingSearchedDeal();
+    searchedDealOpenError = '';
+    state.activeRoomId = roomId;
+    state.showArchived = state.archivedRooms.includes(roomId);
+    const pending = { id: roomId, user, timer: null };
+    pendingSearchedDeal = pending;
+    changeAppTab('deals');
+    const room = state.rooms.find(r => r.id === roomId && (r.buyerId === user.id || r.sellerId === user.id));
+    if (room) {
+        clearPendingSearchedDeal();
+        selectRoom(roomId);
+    } else {
+        pending.timer = setTimeout(() => {
+            if (pendingSearchedDeal !== pending || state.loggedInUser !== user) return;
+            clearPendingSearchedDeal();
+            searchedDealOpenError = 'ยังไม่พบห้องสนทนาที่เปิดไว้ กรุณากลับไปค้นหาคู่ค้าแล้วลองใหม่';
+            if (state.activeRoomId === roomId && !state.rooms.some(r => r.id === roomId)) state.activeRoomId = null;
+            showMobileDealList();
+            renderDealsSidebar();
+            renderDealChatWindow();
+        }, 10000);
+        renderDealsSidebar();
+    }
+}
+async function initiateDeal(role) {
     const partner = state.searchResult;
-    if (!partner) return;
+    if (!partner || dealCreationPending || !['buyer', 'seller'].includes(role)) return;
+    const initiator = state.loggedInUser;
+    if (!initiator || (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid))) {
+        state.searchResult = null;
+        document.getElementById('search-result-card').style.display = 'none';
+        setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
+        return;
+    }
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('ระเบียบความปลอดภัย: สมาชิกทั่วไปทุกคนต้องผ่านการยืนยันตัวตน (e-KYC) ให้สำเร็จก่อนเริ่มดีลซื้อขายในระบบ FLIXO');
         openKycModal();
@@ -1444,10 +1500,22 @@ function initiateDeal(role) {
     const topic = `ดีลซื้อขายระหว่างผู้ขาย ${sellerName} และผู้ซื้อ ${buyerName}`;
     
     if (isFirebaseEnabled) {
-        db.collection('rooms')
-            .where('ids', 'array-contains', state.loggedInUser.id)
-            .get()
-            .then(querySnapshot => {
+        const roleButtons = document.querySelectorAll('#search-result-card .role-btn');
+        let roomOpened = false;
+        dealCreationPending = true;
+        roleButtons.forEach(button => { button.disabled = true; });
+        setSearchUserStatus('กำลังเปิดห้องสนทนา…');
+        try {
+            if (!db) throw new Error('Firestore unavailable');
+            const querySnapshot = await db.collection('rooms')
+                .where('ids', 'array-contains', initiator.id).get();
+            if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
+            if (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid) {
+                state.searchResult = null;
+                document.getElementById('search-result-card').style.display = 'none';
+                setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
+                return;
+            }
                 let existingRoom = null;
                 querySnapshot.forEach(doc => {
                     const data = doc.data();
@@ -1457,8 +1525,7 @@ function initiateDeal(role) {
                 });
                 
                 if (existingRoom) {
-                    state.activeRoomId = existingRoom.id;
-                    changeAppTab('deals');
+                    openSearchedDeal(existingRoom.id);
                     return;
                 }
                 
@@ -1474,21 +1541,33 @@ function initiateDeal(role) {
                     dispute: null
                 };
                 
-                db.collection('rooms').add(newDoc)
-                    .then(docRef => {
-                        state.activeRoomId = docRef.id;
-                        docRef.collection('messages').add({
+                const docRef = await db.collection('rooms').add(newDoc);
+                if (state.loggedInUser !== initiator || state.searchResult !== partner) return;
+                if (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid) {
+                    state.searchResult = null;
+                    document.getElementById('search-result-card').style.display = 'none';
+                    setSearchUserStatus('กรุณาเข้าสู่ระบบก่อนเปิดดีล', true);
+                    return;
+                }
+                openSearchedDeal(docRef.id);
+                roomOpened = true;
+                // A failed welcome message must not hide a successfully created room.
+                docRef.collection('messages').add({
                             sender: 'system',
-                            text: `ห้องแชทซื้อขายคุ้มครองโดย FLIXO`,
+                            text: 'ห้องเจรจา FLIXO ยังไม่เปิดชำระหรือกักเงินจริง',
                             timestamp: getFormattedTime(),
                             clientTimestamp: Date.now(),
                             serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
                             isSystem: true
-                        });
-                        
-                        changeAppTab('deals');
-                    });
-            });
+                }).catch(err => console.error('Welcome message failed:', err));
+        } catch (err) {
+            console.error('Opening deal failed:', err);
+            setSearchUserStatus('เปิดห้องสนทนาไม่สำเร็จ กรุณาลองอีกครั้ง', true);
+        } finally {
+            dealCreationPending = false;
+            roleButtons.forEach(button => { button.disabled = false; });
+        }
+        if (!roomOpened) return;
     } else {
         let activeDeal = state.rooms.find(r => 
             ((r.buyerId === state.loggedInUser.id && r.sellerId === partner.id && role === 'buyer') ||
@@ -1498,8 +1577,7 @@ function initiateDeal(role) {
         
         if (activeDeal) {
             activeDeal.activeRole = role;
-            state.activeRoomId = activeDeal.id;
-            changeAppTab('deals');
+            openSearchedDeal(activeDeal.id);
             updateViews();
             return;
         }
@@ -1517,13 +1595,11 @@ function initiateDeal(role) {
             dispute: null,
             activeRole: role,
             messages: [
-                { sender: 'system', text: `ห้องแชทซื้อขายคุ้มครองโดย FLIXO`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true }
+                { sender: 'system', text: 'ห้องเจรจา FLIXO โหมดจำลอง ไม่มีการชำระหรือกักเงินจริง', timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true }
             ]
         };
         state.rooms.push(newRoom);
-        state.activeRoomId = dealId;
-        
-        changeAppTab('deals');
+        openSearchedDeal(dealId);
         updateViews();
         
         if (role === 'buyer') {
@@ -1553,7 +1629,7 @@ function initiateDeal(role) {
 function changeAppTab(tab) {
     // SECURITY ACCESS CONTROL: Only phone 0830158022 or 0831058022 can access admin tab (Frontend protection)
     if (tab === 'admin') {
-        const isAdmin = state.loggedInUser && (kycState.isAdmin || state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022');
+        const isAdmin = hasAdminUiAccess();
         if (!isAdmin) {
             alert('❌ [ความปลอดภัย FLIXO]: ปฏิเสธการเข้าถึง! บัญชีของคุณไม่มีสิทธิ์เข้าใช้งานระบบผู้ดูแลระบบ (Admin Only)');
             return; // Block navigation
@@ -1584,7 +1660,7 @@ function changeAppTab(tab) {
 function updateViews() {
     if (state.loginStep !== 'app') return;
     
-    const isAdmin = state.loggedInUser && (kycState.isAdmin || state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022');
+    const isAdmin = hasAdminUiAccess();
     
     // Toggle Admin Portal tab button visibility in the header dynamically
     const adminTabBtn = document.getElementById('tab-admin');
@@ -1679,14 +1755,30 @@ function renderProfileKyc() {
 function renderDealsSidebar() {
     const listDiv = document.getElementById('user-chat-list');
     const badgeCount = document.getElementById('user-deal-badge');
+    if (isFirebaseEnabled && roomsLoadState !== 'ready') {
+        listDiv.innerHTML = roomsLoadState === 'loading'
+            ? '<div class="text-center text-muted p-10 font-12" role="status">กำลังโหลดรายการดีล…</div>'
+            : '<div class="text-center text-muted p-10 font-12" role="alert">โหลดรายการดีลไม่สำเร็จ <button type="button" class="btn-secondary btn-sm" onclick="initRealtimeListeners()">ลองใหม่</button></div>';
+        if (badgeCount) badgeCount.textContent = '0';
+        return;
+    }
     
     // Close any open context menus
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
     
     const visibleRooms = state.rooms.filter(r => {
+        if (!state.loggedInUser || (r.buyerId !== state.loggedInUser.id && r.sellerId !== state.loggedInUser.id)) return false;
         if (state.deletedRooms && state.deletedRooms.includes(r.id)) return false;
         return state.showArchived ? state.archivedRooms.includes(r.id) : !state.archivedRooms.includes(r.id);
     });
+    // The nav badge counts current deals even while the archived list is open.
+    // Keep it aligned with the rooms that can appear in the current-deals list.
+    if (badgeCount) {
+        badgeCount.textContent = String(state.rooms.filter(r =>
+            state.loggedInUser && (r.buyerId === state.loggedInUser.id || r.sellerId === state.loggedInUser.id) &&
+            !state.deletedRooms.includes(r.id) && !state.archivedRooms.includes(r.id)
+        ).length);
+    }
     
     // Sort: pinned first
     visibleRooms.sort((a, b) => {
@@ -1711,6 +1803,14 @@ function renderDealsSidebar() {
     }
     
     if (visibleRooms.length === 0) {
+        if (pendingSearchedDeal?.user === state.loggedInUser) {
+            listDiv.innerHTML = '<div class="text-center text-muted p-10 font-12" role="status">กำลังเปิดห้องสนทนา รอข้อมูลดีลจากเซิร์ฟเวอร์…</div>';
+            return;
+        }
+        if (searchedDealOpenError) {
+            listDiv.innerHTML = `<div class="text-center text-muted p-10 font-12" role="alert">${searchedDealOpenError}</div>`;
+            return;
+        }
         const emptyMsg = state.showArchived 
             ? (isEn ? 'No archived deals' : 'ไม่มีดีลที่เก็บไว้')
             : (isEn ? 'No active trading deals' : 'ไม่มีดีลซื้อขายที่กำลังดำเนินการ');
@@ -1718,7 +1818,9 @@ function renderDealsSidebar() {
         return;
     }
     
-    let html = '';
+    let html = pendingSearchedDeal?.user === state.loggedInUser
+        ? '<div class="text-center text-muted p-10 font-12" role="status">กำลังเปิดห้องสนทนา รอข้อมูลดีลจากเซิร์ฟเวอร์…</div>'
+        : searchedDealOpenError ? `<div class="text-center text-muted p-10 font-12" role="alert">${searchedDealOpenError}</div>` : '';
     visibleRooms.forEach(room => {
         const isBuyer = room.buyerId === state.loggedInUser.id;
         const partnerName = isBuyer ? room.sellerName : room.buyerName;
@@ -1726,8 +1828,8 @@ function renderDealsSidebar() {
         const isArchived = state.archivedRooms.includes(room.id);
         
         let statusBadge = '';
-        if (room.escrowStatus === 'held') statusBadge = `<span class="chat-item-badge held">${isEn ? 'Funds Held' : 'กักเก็บเงิน'}</span>`;
-        else if (room.escrowStatus === 'released') statusBadge = `<span class="chat-item-badge released">${isEn ? 'Funds Payout' : 'โอนเงินแล้ว'}</span>`;
+        if (room.escrowStatus === 'held') statusBadge = `<span class="chat-item-badge held">${isFirebaseEnabled ? (isEn ? 'Hold unverified' : 'Hold ยังไม่ยืนยัน') : (isEn ? 'Demo hold' : 'กักยอดจำลอง')}</span>`;
+        else if (room.escrowStatus === 'released') statusBadge = `<span class="chat-item-badge released">${isFirebaseEnabled ? (isEn ? 'Payout unverified' : 'ยังไม่ยืนยันการโอน') : (isEn ? 'Demo complete' : 'จบดีลจำลอง')}</span>`;
         else if (room.escrowStatus === 'suspended') statusBadge = `<span class="chat-item-badge suspended">${isEn ? 'Suspended' : 'ระงับดีล'}</span>`;
         
         const isActive = state.activeRoomId === room.id ? 'active' : '';
@@ -1737,17 +1839,17 @@ function renderDealsSidebar() {
         const customNickname = getPartnerNickname(room.id, partnerId);
         
         const titleText = customNickname 
-            ? `<span style="color:var(--primary); font-weight:700;">✏️ ${customNickname}</span> <span style="font-size:11px; opacity:0.75;">(${roleText})</span>`
-            : `ID ${partnerId || 'Unknown'} (${roleText})`;
+            ? `<span style="color:var(--primary); font-weight:700;">✏️ ${escapeHtml(customNickname)}</span> <span style="font-size:11px; opacity:0.75;">(${roleText})</span>`
+            : `ID ${escapeHtml(partnerId || 'Unknown')} (${roleText})`;
         
         const previewText = isEn ? '(Click to enter deal room)' : '(คลิกเพื่อเข้าห้องเจรจาสัญญาซื้อขาย)';
         
         html += `
-            <div class="chat-item ${isActive}" id="chat-item-${room.id}" onclick="selectRoom('${room.id}')">
+            <div class="chat-item ${isActive}" id="chat-item-${escapeHtml(room.id)}" onclick="selectRoom(${inlineJsArgument(room.id)})">
                 <div class="chat-item-header">
                     <span class="chat-item-title">${pinIcon}${titleText}</span>
                     <div style="display:flex;align-items:center;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
-                        <button class="btn-deal-menu" onclick="openDealMenu(event,'${room.id}')" title="Option">
+                        <button class="btn-deal-menu" onclick="openDealMenu(event,${inlineJsArgument(room.id)})" title="Option">
                             <i class="fa-solid fa-ellipsis"></i>
                         </button>
                     </div>
@@ -1772,19 +1874,23 @@ function openDealMenu(e, roomId) {
     const menu = document.createElement('div');
     menu.className = 'deal-context-menu';
     menu.innerHTML = `
-        <div class="deal-menu-item" onclick="openRenamePartnerModal('${roomId}')">
+        <div class="deal-menu-item" onclick="openRenamePartnerModal(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-pen-to-square"></i> Rename
         </div>
-        <div class="deal-menu-item" onclick="togglePinRoom('${roomId}')">
+        <div class="deal-menu-item" onclick="togglePinRoom(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-thumbtack"></i> ${isPinned ? 'Unpin' : 'Pin'}
         </div>
-        <div class="deal-menu-item deal-menu-archive" onclick="toggleArchiveRoom('${roomId}')">
+        <div class="deal-menu-item deal-menu-archive" onclick="toggleArchiveRoom(${inlineJsArgument(roomId)})">
             <i class="fa-solid fa-box-archive"></i> ${isArchived ? 'Unarchive' : 'Archive'}
         </div>
         <div class="deal-menu-sep"></div>
-        <div class="deal-menu-item deal-menu-close" onclick="deleteRoom('${roomId}')">
-            <i class="fa-solid fa-trash"></i> Delete
-        </div>
+        ${isFirebaseEnabled ? `
+        <div class="deal-menu-item deal-menu-close deal-menu-disabled" aria-disabled="true" title="ดีลและหลักฐานบนคลาวด์ต้องเก็บไว้ตรวจสอบ">
+            <i class="fa-solid fa-lock"></i> ลบดีลไม่ได้ (ข้อมูลบนคลาวด์)
+        </div>` : `
+        <div class="deal-menu-item deal-menu-close" onclick="deleteRoom(${inlineJsArgument(roomId)})">
+            <i class="fa-solid fa-trash"></i> ลบดีลจำลอง
+        </div>`}
     `;
     
     const btn = e.currentTarget;
@@ -1799,7 +1905,7 @@ function closeDeal(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
     const room = state.rooms.find(r => r.id === roomId);
     if (!room || room.escrowStatus !== 'released') {
-        showToast('❌ ปิดได้เพียงเมื่อโอนเงินเสร็จแล้ว', 'error');
+        showToast('ปิดได้เฉพาะดีลที่มีสถานะจบแล้ว', 'error');
         return;
     }
     state.closedRooms.push(roomId);
@@ -1882,20 +1988,30 @@ function togglePinRoom(roomId) {
 
 function toggleArchiveRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+    const room = state.rooms.find(r => r.id === roomId);
+    if (!room) {
+        showToast('ไม่พบดีลนี้แล้ว กรุณาโหลดรายการใหม่', 'warning');
+        return;
+    }
     const idx = state.archivedRooms.indexOf(roomId);
     if (idx > -1) {
-        // Restore from archive: remove from archive list, switch to normal view
         state.archivedRooms.splice(idx, 1);
         state.showArchived = false;
-        // Set active room first so renderDealChatWindow can find it
-        state.activeRoomId = roomId;
-        renderDealsSidebar();
-        // Trigger full render including input area
-        listenToActiveChatMessages(roomId);
-        showToast('นำดีลกลับมาเรียบร้อยแล้ว ✔ สามารถส่งข้อความได้ตามปกติ', 'success');
+        selectRoom(roomId);
+        const completed = room.status === 'closed' || room.escrowStatus === 'released' || state.closedRooms.includes(roomId);
+        showToast(completed ? 'นำดีลกลับมาแล้ว ดูประวัติแชทได้ แต่ส่งข้อความเพิ่มไม่ได้' : 'นำดีลกลับมาแล้ว เปิดแชทต่อได้', 'success');
     } else {
         state.archivedRooms.push(roomId);
-        if (state.activeRoomId === roomId) state.activeRoomId = null;
+        if (state.activeRoomId === roomId) {
+            state.activeRoomId = null;
+            state.activeRoomMessages = [];
+            chatMessageListenerRequest++;
+            if (activeUnsubscribers.messages) {
+                activeUnsubscribers.messages();
+                activeUnsubscribers.messages = null;
+            }
+            showMobileDealList();
+        }
         renderDealsSidebar();
         updateViews();
         showToast('เก็บดีลเรียบร้อยแล้ว (ประวัติแชทยังคงอยู่)', 'success');
@@ -1943,62 +2059,99 @@ function playBellSound() {
     } catch(e) { console.warn('Audio not supported'); }
 }
 
-function sendNotifBell() {
+let bellSendingKey = null;
+async function sendNotifBell() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
-    if (!activeRoom) return;
-    
+    const sessionUser = state.loggedInUser;
+    if (!activeRoom || !sessionUser || ![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) return;
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อความ', 'warning');
+        return;
+    }
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
+        return;
+    }
     const roomId = activeRoom.id;
+    const sendKey = `${sessionUser.id}:${roomId}`;
+    const quotaKey = sendKey;
+    if (bellSendingKey) return;
+    const bannedUntil = Number(localStorage.getItem(`flixo_chat_banned_until_${sessionUser.id}_${roomId}`)) || 0;
+    if (activeRoom.status === 'closed' || activeRoom.escrowStatus === 'released' || state.closedRooms.includes(roomId) || Date.now() < bannedUntil) {
+        showToast('ห้องนี้ส่งสัญญาณไม่ได้ กรุณาตรวจสอบสถานะดีลหรือการระงับแชท', 'warning');
+        return;
+    }
     const now = Date.now();
     const windowMs = 2 * 60 * 1000; // 2 minutes
     const maxClicks = 3;
     
-    if (!state.notifTimestamps[roomId]) state.notifTimestamps[roomId] = [];
+    if (!state.notifTimestamps[quotaKey]) state.notifTimestamps[quotaKey] = [];
     
     // Remove timestamps older than 2 minutes
-    state.notifTimestamps[roomId] = state.notifTimestamps[roomId].filter(t => now - t < windowMs);
+    state.notifTimestamps[quotaKey] = state.notifTimestamps[quotaKey].filter(t => now - t < windowMs);
     
-    if (state.notifTimestamps[roomId].length >= maxClicks) {
-        const oldest = state.notifTimestamps[roomId][0];
+    if (state.notifTimestamps[quotaKey].length >= maxClicks) {
+        const oldest = state.notifTimestamps[quotaKey][0];
         const waitSec = Math.ceil((windowMs - (now - oldest)) / 1000);
         const waitMin = Math.ceil(waitSec / 60);
-        showToast(`❌ ส่งแจ้งเตือนได้สูงสุด 3 ครั้งแล้ว รอ ${waitSec < 60 ? waitSec + ' วินาที' : waitMin + ' นาที'}`, 'error');
+        showToast(`ส่งข้อความกระดิ่งได้สูงสุด 3 ครั้งแล้ว รอ ${waitSec < 60 ? waitSec + ' วินาที' : waitMin + ' นาที'}`, 'error');
         return;
     }
     
-    state.notifTimestamps[roomId].push(now);
-    const remaining = maxClicks - state.notifTimestamps[roomId].length;
-    
-    playBellSound();
-    // Simulate partner device receiving the alert sound
-    setTimeout(() => playBellSound(), 1500);
-    
     const bellMsg = {
         id: `bell-${now}`,
-        senderId: state.loggedInUser.id,
-        senderName: state.loggedInUser.name,
-        text: '🔔 ปิ๊น! แจ้งเตือนอีกฝ่ายว่าอยู่ในห้อง โปรดตอบกลับด้วย!',
+        senderId: sessionUser.id,
+        senderName: sessionUser.name,
+        text: '🔔 ขอให้อีกฝ่ายตอบกลับในแชท',
         timestamp: now,
         type: 'bell'
     };
     
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(roomId).collection('messages').add(bellMsg);
-    } else {
-        state.activeRoomMessages.push(bellMsg);
-        updateViews();
-    }
-    
-    // Animate bell button
     const btn = document.getElementById('btn-bell-notify');
+    bellSendingKey = sendKey;
     if (btn) {
-        btn.classList.add('bell-ringing');
-        setTimeout(() => btn.classList.remove('bell-ringing'), 600);
+        btn.disabled = true;
+        btn.title = 'กำลังส่งข้อความกระดิ่ง…';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
     }
-    
-    showToast(`ส่งสัญญาณแล้ว! เหลืออีก ${remaining} ครั้งใน 2 นาที`, 'success');
+    try {
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            await db.collection('rooms').doc(roomId).collection('messages').add(bellMsg);
+        } else {
+            state.activeRoomMessages.push(bellMsg);
+            updateViews();
+        }
+        state.notifTimestamps[quotaKey].push(Date.now());
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
+            playBellSound();
+            if (btn) {
+                btn.classList.add('bell-ringing');
+                setTimeout(() => btn.classList.remove('bell-ringing'), 600);
+            }
+            showToast(`ส่งข้อความกระดิ่งในแชทแล้ว เหลืออีก ${maxClicks - state.notifTimestamps[quotaKey].length} ครั้งใน 2 นาที`, 'success');
+        }
+    } catch (err) {
+        console.error('Sending bell failed:', err);
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
+            showToast('ส่งข้อความกระดิ่งไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+        }
+    } finally {
+        bellSendingKey = null;
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId && btn) {
+            applyChatComposerState(state.rooms.find(r => r.id === roomId) || activeRoom, sessionUser.id);
+        }
+    }
 }
 
 function selectRoom(id) {
+    const room = state.rooms.find(r => r.id === id);
+    if (!room || !state.loggedInUser || (room.buyerId !== state.loggedInUser.id && room.sellerId !== state.loggedInUser.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์เปิดดีลนี้', 'warning');
+        return;
+    }
+    clearPendingSearchedDeal();
+    searchedDealOpenError = '';
     state.activeRoomId = id;
     document.getElementById('panel-deals').classList.add('mobile-room-open');
     updateViews();
@@ -2018,9 +2171,78 @@ function showMobileDealDetails() {
     }
 }
 
+function applyChatComposerState(room, userId) {
+    const banKey = `flixo_chat_banned_until_${userId}_${room.id}`;
+    const bannedUntil = Number(localStorage.getItem(banKey)) || 0;
+    const isBanned = Date.now() < bannedUntil;
+    const isCompleted = room.escrowStatus === 'released' || room.status === 'closed' || state.closedRooms.includes(room.id);
+    const isParticipant = room.buyerId === userId || room.sellerId === userId;
+    const historyUnavailable = isFirebaseEnabled && chatMessagesLoadState !== 'ready';
+    const disabled = !isParticipant || isBanned || isCompleted || historyUnavailable;
+    const preparingImage = chatImagePreparingKey === `${userId}:${room.id}`;
+    const sendingHere = chatMessageSendingKey === `${userId}:${room.id}`;
+    const sendingElsewhere = chatMessageSending && !sendingHere;
+    const chatInput = document.getElementById('active-chat-input');
+    const status = document.getElementById('chat-compose-status');
+    const reason = !isParticipant ? 'บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้' : isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : historyUnavailable ? (chatMessagesLoadState === 'loading' ? 'กำลังโหลดประวัติแชท กรุณารอสักครู่' : 'โหลดประวัติแชทไม่สำเร็จ กดลองใหม่ในพื้นที่ข้อความ') : '';
+    if (chatInput) {
+        chatInput.disabled = disabled || sendingHere;
+        chatInput.placeholder = reason || 'พิมพ์ข้อความเจรจา...';
+        if (!isParticipant || isBanned || isCompleted) chatInput.value = '';
+    }
+    const sendButton = document.querySelector('.chat-input-area button.btn-primary');
+    if (sendButton) sendButton.disabled = disabled || preparingImage || chatMessageSending;
+    const bellButton = document.getElementById('btn-bell-notify');
+    if (bellButton) {
+        const bellPending = bellSendingKey === `${userId}:${room.id}`;
+        bellButton.disabled = disabled || bellPending;
+        bellButton.title = bellPending ? 'กำลังส่งข้อความกระดิ่ง…' : 'ส่งข้อความกระดิ่งในแชท (3 ครั้ง/2 นาที)';
+        bellButton.innerHTML = bellPending ? '<i class="fa-solid fa-spinner fa-spin"></i>' : '<i class="fa-solid fa-bell"></i>';
+    }
+    for (const element of [document.getElementById('btn-chat-img-upload'), document.getElementById('chat-img-file-input')]) {
+        if (element) element.disabled = disabled || sendingHere;
+    }
+    if (status) status.textContent = reason || (sendingHere ? 'กำลังส่งข้อความ…' : sendingElsewhere ? 'กำลังส่งข้อความในอีกห้อง รอสักครู่' : preparingImage ? 'กำลังเตรียมรูปภาพ…' : '');
+}
+
+const chatDrafts = new Map();
+let renderedChatDraftKey = null;
+function restoreChatDraftForRoom(room) {
+    const nextKey = room && state.loggedInUser ? `${state.loggedInUser.id}:${room.id}` : null;
+    if (nextKey === renderedChatDraftKey) return;
+    if (renderedChatDraftKey !== null && typeof removeProductImage === 'function') removeProductImage();
+    if (typeof clearShipEvidence === 'function') clearShipEvidence();
+    if (typeof clearReceiptEvidence === 'function') clearReceiptEvidence();
+    if (typeof clearDisputeEvidence === 'function') clearDisputeEvidence();
+    const input = document.getElementById('active-chat-input');
+    if (renderedChatDraftKey) {
+        chatDrafts.set(renderedChatDraftKey, {
+            text: input ? input.value : '',
+            image: window.pendingChatImageBase64 || null,
+            fileName: document.getElementById('chat-img-file-name')?.textContent || ''
+        });
+    }
+    renderedChatDraftKey = nextKey;
+    if (input) input.value = '';
+    removeChatPendingImage();
+    const draft = nextKey ? chatDrafts.get(nextKey) : null;
+    if (!draft) return;
+    if (input) input.value = draft.text;
+    if (draft.image) {
+        window.pendingChatImageBase64 = draft.image;
+        const preview = document.getElementById('chat-img-preview-bar');
+        const thumb = document.getElementById('chat-img-preview-thumb');
+        const name = document.getElementById('chat-img-file-name');
+        if (preview) preview.style.display = 'flex';
+        if (thumb) thumb.src = draft.image;
+        if (name) name.textContent = draft.fileName;
+    }
+}
+
 function renderDealChatWindow() {
-    if (typeof removeChatPendingImage === 'function') removeChatPendingImage();
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
+    const canViewRoom = activeRoom && state.loggedInUser && [activeRoom.buyerId, activeRoom.sellerId].includes(state.loggedInUser.id);
+    restoreChatDraftForRoom(canViewRoom ? activeRoom : null);
     
     const chatTitle = document.getElementById('active-room-title');
     const chatSubtitle = document.getElementById('active-room-subtitle');
@@ -2045,10 +2267,18 @@ function renderDealChatWindow() {
                     ${isEn ? 'Select a Deal to Start Chatting' : 'เลือกดีลเพื่อเริ่มต้นเจรจาซื้อขาย'}
                 </h3>
                 <p style="font-size: 13.5px; color: var(--text-muted); max-width: 400px; line-height: 1.6; margin: 0;">
-                    ${isEn ? 'Click on a deal from the left menu to view proposals, send items, and negotiate safely with FLIXO Escrow.' : 'คลิกเลือกรายการดีลจากเมนูด้านซ้าย เพื่อดูรายละเอียดข้อเสนอ และสนทนาเจรจาผ่านระบบตัวกลาง FLIXO Escrow ปลอดภัย 100%'}
+                    ${isEn ? 'Select a deal to view proposals and messages. Real payments are not available.' : 'เลือกดีลจากเมนูเพื่อดูข้อเสนอและข้อความ ยังไม่เปิดชำระเงินจริง'}
                 </p>
             </div>
         `;
+        return;
+    }
+    if (!canViewRoom) {
+        inputArea.style.display = 'none';
+        detailsPanel.style.display = 'none';
+        const header = document.getElementById('user-chat-header');
+        if (header) header.style.display = 'none';
+        chatMessages.innerHTML = '<div class="empty-state" role="alert">บัญชีนี้ไม่มีสิทธิ์ดูดีลและประวัติแชทนี้</div>';
         return;
     }
     
@@ -2058,50 +2288,7 @@ function renderDealChatWindow() {
     inputArea.style.display = 'flex';
     detailsPanel.style.display = 'block';
     
-    // Check ban status (Spec 1.3.1.2.3: scoped to this room, see sendDealMessage/handleChatWarning)
-    const banKey = `flixo_chat_banned_until_${state.loggedInUser.id}_${activeRoom.id}`;
-    const bannedUntil = parseInt(localStorage.getItem(banKey) || '0');
-    const inputField = document.getElementById('active-chat-input');
-    const sendBtn = document.querySelector('.chat-input-area button.btn-primary');
-
-    if (Date.now() < bannedUntil) {
-        if (inputField) {
-            inputField.disabled = true;
-            inputField.placeholder = "ห้องแชทนี้ถูกระงับชั่วคราว...";
-            inputField.value = '';
-        }
-        if (sendBtn) sendBtn.disabled = true;
-    } else {
-        if (inputField) {
-            inputField.disabled = false;
-            inputField.placeholder = "พิมพ์ข้อความเจรจา...";
-        }
-        if (sendBtn) sendBtn.disabled = false;
-    }
-    
-    const isCompleted = activeRoom.escrowStatus === 'released' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id);
-    const bellBtn = document.getElementById('btn-bell-notify');
-    const chatInput = document.getElementById('active-chat-input');
-    const chatImgInput = document.getElementById('chat-img-file-input');
-    
-    if (isCompleted) {
-        if (chatInput) { 
-            chatInput.disabled = true; 
-            chatInput.placeholder = '🔒 ดีลนี้เสร็จสมบูรณ์เรียบร้อยแล้ว (ปิดการส่งข้อความ)'; 
-            chatInput.value = '';
-        }
-        if (sendBtn) sendBtn.disabled = true;
-        if (bellBtn) bellBtn.disabled = true;
-        if (chatImgInput) chatImgInput.disabled = true;
-    } else {
-        if (chatInput) { 
-            chatInput.disabled = false; 
-            chatInput.placeholder = 'พิมพ์ข้อความเจรจา...'; 
-        }
-        if (sendBtn) sendBtn.disabled = false;
-        if (bellBtn) bellBtn.disabled = false;
-        if (chatImgInput) chatImgInput.disabled = false;
-    }
+    applyChatComposerState(activeRoom, state.loggedInUser.id);
     
     const isBuyer = activeRoom.buyerId === state.loggedInUser.id;
     const partnerId = isBuyer ? activeRoom.sellerId : activeRoom.buyerId;
@@ -2109,19 +2296,19 @@ function renderDealChatWindow() {
     const customNickname = getPartnerNickname(activeRoom.id, partnerId);
     
     const displayPartnerTitle = customNickname 
-        ? `<span style="color:var(--primary); font-weight:700;">✏️ ${customNickname}</span> <span style="font-size:12px; font-weight:normal; color:var(--text-muted);">(ID: ${partnerId})</span>` 
-        : (partnerName || `ID ${partnerId}`);
+        ? `<span style="color:var(--primary); font-weight:700;">✏️ ${escapeHtml(customNickname)}</span> <span style="font-size:12px; font-weight:normal; color:var(--text-muted);">(ID: ${escapeHtml(partnerId)})</span>`
+        : escapeHtml(partnerName || `ID ${partnerId}`);
     
-    chatTitle.innerHTML = `Negotiation with ${displayPartnerTitle} <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-left:4px;vertical-align:middle;border-radius:50%;" onclick="openRenamePartnerModal('${activeRoom.id}')" title="เปลี่ยนชื่อตั้งเองสำหรับคู่ค้านี้ (เห็นเฉพาะคุณ)"><i class="fa-solid fa-pen-to-square"></i></button>`;
-    chatSubtitle.innerHTML = `Deal ID: <span id="deal-id-text" data-id="${activeRoom.id}">***</span> <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;margin-left:4px;" onclick="const el=document.getElementById('deal-id-text'); if(el.innerText==='***'){el.innerText=el.dataset.id; this.innerHTML='<i class=\\'fa-solid fa-eye-slash\\'></i>';}else{el.innerText='***'; this.innerHTML='<i class=\\'fa-solid fa-eye\\'></i>';}"><i class="fa-solid fa-eye"></i></button> | Buyer ID: ${activeRoom.buyerId}`;
+    chatTitle.innerHTML = `Negotiation with ${displayPartnerTitle} <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-left:4px;vertical-align:middle;border-radius:50%;" onclick="openRenamePartnerModal(${inlineJsArgument(activeRoom.id)})" title="เปลี่ยนชื่อตั้งเองสำหรับคู่ค้านี้ (เห็นเฉพาะคุณ)"><i class="fa-solid fa-pen-to-square"></i></button>`;
+    chatSubtitle.innerHTML = `Deal ID: <span id="deal-id-text" data-id="${escapeHtml(activeRoom.id)}">***</span> <button class="btn-icon" style="width:24px;height:24px;font-size:12px;display:inline-flex;margin-left:4px;" onclick="const el=document.getElementById('deal-id-text'); if(el.innerText==='***'){el.innerText=el.dataset.id; this.innerHTML='<i class=\\'fa-solid fa-eye-slash\\'></i>';}else{el.innerText='***'; this.innerHTML='<i class=\\'fa-solid fa-eye\\'></i>';}"><i class="fa-solid fa-eye"></i></button> | Buyer ID: ${escapeHtml(activeRoom.buyerId)}`;
     
     let escrowBadgeHtml = '';
     if (activeRoom.escrowStatus === 'held') {
-        escrowBadgeHtml = '<span class="badge badge-success"><i class="fa-solid fa-vault"></i> เงินกักเก็บในระบบกลาง (Hold)</span>';
+        escrowBadgeHtml = `<span class="badge badge-success"><i class="fa-solid fa-vault"></i> ${isFirebaseEnabled ? 'สถานะ Hold (ยังไม่ยืนยันจากผู้ให้บริการ)' : 'กักยอดจำลอง (ไม่มีเงินจริง)'}</span>`;
     } else if (activeRoom.escrowStatus === 'released') {
         escrowBadgeHtml = '<span class="badge badge-success bg-teal"><i class="fa-solid fa-check"></i> ดีลเสร็จสมบูรณ์ (Released)</span>';
     } else if (activeRoom.escrowStatus === 'suspended') {
-        escrowBadgeHtml = '<span class="badge bg-red"><i class="fa-solid fa-triangle-exclamation"></i> ระงับเงิน/ข้อพิพาท (Suspended)</span>';
+        escrowBadgeHtml = '<span class="badge bg-red"><i class="fa-solid fa-triangle-exclamation"></i> ดีลมีข้อพิพาท (Suspended)</span>';
     } else {
         escrowBadgeHtml = '<span class="badge badge-outline">ยังไม่เริ่มชำระเงิน</span>';
     }
@@ -2148,24 +2335,24 @@ function renderDealChatWindow() {
             if (escrowPrice) escrowPrice.innerText = `฿${activeRoom.escrowAmount.toLocaleString()}`;
             
             if (activeRoom.escrowStatus === 'held') {
-                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> เงินเข้าระบบกองกลางเรียบร้อย';
+                if (moneyState) moneyState.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}`;
                 actionContainer.innerHTML = `
                     <input type="file" id="receipt-evidence-file-input" accept="image/jpeg,image/jpg,image/png" style="display:none" onchange="handleReceiptEvidenceSelect(event)">
                     <div id="receipt-evidence-preview-wrap" style="display:none; margin-bottom:8px; text-align:center;">
                         <img id="receipt-evidence-preview-img" style="max-width:140px;max-height:140px;border-radius:8px;object-fit:cover;">
                     </div>
-                    <button class="btn-success btn-block" id="btn-confirm-receipt" onclick="triggerConfirmReceiptFlow('${activeRoom.id}')">
-                        <i class="fa-solid fa-camera"></i> <span id="confirm-receipt-btn-label">แนบภาพสินค้าที่ได้รับ & ยืนยันรับสินค้า</span>
+                    <button class="btn-success btn-block" id="btn-confirm-receipt" onclick="triggerConfirmReceiptFlow(${inlineJsArgument(activeRoom.id)})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจยอดและโอนจากผู้ให้บริการ"' : ''}>
+                        <i class="fa-solid fa-camera"></i> <span id="confirm-receipt-btn-label">${isFirebaseEnabled ? 'ยังไม่เปิดยืนยันรับสินค้า' : 'แนบภาพสินค้าและจบดีลจำลอง'}</span>
                     </button>
-                    <button class="btn-danger btn-block mt-8" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
+                    <button class="btn-danger btn-block mt-8" onclick="triggerOpenDisputeModal(${inlineJsArgument(activeRoom.id)})" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
                         <i class="fa-solid fa-triangle-exclamation"></i> แจ้งโดนโกง (เปิดข้อพิพาท)
                     </button>
                 `;
             } else if (activeRoom.escrowStatus === 'released') {
-                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> โอนเงินเข้าบัญชีเรียบร้อย';
-                actionContainer.innerHTML = `<div class="alert-box alert-success text-center">ดีลสัญญาเสร็จสมบูรณ์เรียบร้อยแล้ว</div>`;
+                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> สถานะจบดีล ยังไม่มีหลักฐานการโอนจากผู้ให้บริการ';
+                actionContainer.innerHTML = `<div class="alert-box alert-success text-center">${isFirebaseEnabled ? 'สถานะดีลปิด รอตรวจสอบจากระบบที่เชื่อถือได้' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}</div>`;
             } else if (activeRoom.escrowStatus === 'suspended') {
-                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ล็อกเงินกลางชั่วคราว (ข้อพิพาท)';
+                if (moneyState) moneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ดีลมีข้อพิพาท ยังไม่ยืนยันยอดเงินจริง';
                 actionContainer.innerHTML = `<div class="alert-box alert-warning text-center">อยู่ระหว่างการพิจารณาจาก Admin</div>`;
             } else {
                 if (infoCard) infoCard.style.display = 'none';
@@ -2192,19 +2379,20 @@ function renderDealChatWindow() {
             if (sellerEscrowPrice) sellerEscrowPrice.innerText = `฿${activeRoom.escrowAmount.toLocaleString()}`;
             
             if (activeRoom.escrowStatus === 'held') {
-                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> เงินเข้าระบบกองกลางเรียบร้อย';
+                if (sellerMoneyState) sellerMoneyState.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}`;
                 if (sellerActionContainer) {
                     sellerActionContainer.innerHTML = `
-                        <button class="btn-danger btn-block" onclick="triggerOpenDisputeModal('${activeRoom.id}')" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
+                        ${isFirebaseEnabled ? '<div class="alert-box alert-warning">ยังแจ้งจัดส่งไม่ได้: ไม่มีการยืนยันรับชำระจากผู้ให้บริการ</div>' : ''}
+                        <button class="btn-danger btn-block" onclick="triggerOpenDisputeModal(${inlineJsArgument(activeRoom.id)})" style="border-radius: var(--radius-sm); padding: 9px; font-size: 13px; font-weight: 500;">
                             <i class="fa-solid fa-triangle-exclamation"></i> แจ้งโดนโกง (เปิดข้อพิพาท)
                         </button>
                     `;
                 }
             } else if (activeRoom.escrowStatus === 'released') {
-                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> โอนเงินเข้าบัญชีเรียบร้อย';
-                if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-success text-center">ดีลสัญญาเสร็จสมบูรณ์เรียบร้อยแล้ว</div>`;
+                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> สถานะจบดีล ยังไม่มีหลักฐานการโอนจากผู้ให้บริการ';
+                if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-success text-center">${isFirebaseEnabled ? 'สถานะดีลปิด รอตรวจสอบจากระบบที่เชื่อถือได้' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}</div>`;
             } else if (activeRoom.escrowStatus === 'suspended') {
-                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ล็อกเงินกลางชั่วคราว (ข้อพิพาท)';
+                if (sellerMoneyState) sellerMoneyState.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i> ดีลมีข้อพิพาท ยังไม่ยืนยันยอดเงินจริง';
                 if (sellerActionContainer) sellerActionContainer.innerHTML = `<div class="alert-box alert-warning text-center">อยู่ระหว่างการพิจารณาจาก Admin</div>`;
             } else {
                 if (sellerEscrowCard) sellerEscrowCard.style.display = 'none';
@@ -2218,7 +2406,7 @@ function renderDealChatWindow() {
         // Show tracking number form when buyer has paid and no tracking yet
         const trackingForm = document.getElementById('seller-tracking-form');
         if (trackingForm) {
-            trackingForm.style.display = (activeRoom.escrowStatus === 'held' && !activeRoom.trackingNumber) ? 'block' : 'none';
+            trackingForm.style.display = (!isFirebaseEnabled && activeRoom.escrowStatus === 'held' && !activeRoom.trackingNumber) ? 'block' : 'none';
         }
 
         // Hide product proposal form (ช่องสร้างสินค้า) after payment / active deal
@@ -2234,9 +2422,26 @@ function renderDealChatWindow() {
 function renderActiveChatMessagesUI() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
+    if (!state.loggedInUser || (activeRoom.buyerId !== state.loggedInUser.id && activeRoom.sellerId !== state.loggedInUser.id)) {
+        state.activeRoomMessages = [];
+        renderDealChatWindow();
+        return;
+    }
+    // Message snapshots also resolve the loading/error gate for the composer.
+    applyChatComposerState(activeRoom, state.loggedInUser.id);
     
     const isBuyer = activeRoom.buyerId === state.loggedInUser.id;
     const chatMessages = document.getElementById('active-chat-messages');
+    if (chatMessagesLoadState === 'loading') {
+        chatMessages.innerHTML = '<div class="empty-state" role="status">กำลังโหลดข้อความ…</div>';
+        if (typeof updateProposalUI === 'function') updateProposalUI();
+        return;
+    }
+    if (chatMessagesLoadState === 'error') {
+        chatMessages.innerHTML = '<div class="empty-state" role="alert">โหลดข้อความไม่สำเร็จ <button type="button" class="btn-secondary btn-sm" onclick="retryActiveChatMessages()">ลองใหม่</button></div>';
+        if (typeof updateProposalUI === 'function') updateProposalUI();
+        return;
+    }
     
     let messagesHtml = '';
     state.activeRoomMessages.forEach(msg => {
@@ -2257,21 +2462,23 @@ function renderActiveChatMessagesUI() {
         } else if (msg.isProposal) {
             const prop = msg.proposal;
             const imgChar = MOCK_PHOTOS.product[prop.imageType] || '📦';
+            const encodedRoomId = encodeURIComponent(String(activeRoom.id)).replace(/'/g, '%27');
+            const proposalPrice = Number(prop.price);
             
             let btnActionHtml = '';
             if (isBuyer) {
                 if (activeRoom.escrowStatus === 'none') {
-                    const msgTs = msg.clientTimestamp;
+                    const msgTs = Number(msg.clientTimestamp);
                     btnActionHtml = `
                         <div class="proposal-payment-guide" style="margin-top: 6px;">
-                            <p class="font-11 text-muted text-center" style="font-size:11px; opacity:0.85; margin-bottom: 6px;"><i class="fa-solid fa-circle-info"></i> สแกนชำระผ่าน PromptPay บัญชีกลาง</p>
+                            <p class="font-11 text-muted text-center" style="font-size:11px; opacity:0.85; margin-bottom: 6px;"><i class="fa-solid fa-circle-info"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระเงินจริง: รอระบบตรวจจากผู้ให้บริการ' : 'โหมดจำลองเท่านั้น ไม่มีการโอนเงินจริง'}</p>
                             ${!prop.rejected ? `
                             <div class="proposal-btn-group" style="display: flex; gap: 8px; align-items: center;">
-                                <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR('${activeRoom.id}', ${prop.price})">
-                                    <i class="fa-solid fa-qrcode"></i> เปิด QR แสกนชำระ
+                                <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR(decodeURIComponent('${encodedRoomId}'), ${proposalPrice})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจชำระเงินจากผู้ให้บริการ"' : ''}>
+                                    <i class="fa-solid fa-qrcode"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระ' : 'ดูการชำระเงินจำลอง'}
                                 </button>
-                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal('${activeRoom.id}', ${msgTs})" title="ปฏิเสธข้อเสนอนี้">
-                                    <i class="fa-solid fa-xmark"></i> ปฏิเสธ
+                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal(decodeURIComponent('${encodedRoomId}'), ${msgTs})" title="ปฏิเสธข้อเสนอนี้" ${proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'disabled' : ''}>
+                                    <i class="fa-solid fa-xmark"></i> ${proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'กำลังปฏิเสธ…' : 'ปฏิเสธ'}
                                 </button>
                             </div>
                             ` : `<div class="alert-box alert-warning mt-5" style="justify-content:center;flex-direction:column;text-align:center;gap:4px;padding:8px 12px;">
@@ -2284,24 +2491,28 @@ function renderActiveChatMessagesUI() {
                 } else if (activeRoom.escrowStatus === 'held') {
                     btnActionHtml = `
                         <div class="alert-box alert-info text-center font-10">
-                            <i class="fa-solid fa-vault"></i> เงินถูกกักในระบบแล้ว ตรวจสอบสิทธิ์สัญญากับคู่ค้าได้เลย
+                            <i class="fa-solid fa-vault"></i> ${isFirebaseEnabled ? 'สถานะ Hold ยังไม่ยืนยันจากผู้ให้บริการ' : 'กักยอดจำลอง ไม่มีเงินจริง'}
                         </div>
                     `;
                 } else if (activeRoom.escrowStatus === 'released') {
                     btnActionHtml = `
                         <div class="alert-box alert-success text-center bg-teal text-white">
-                            <i class="fa-solid fa-circle-check"></i> ดีลเสร็จสมบูรณ์ โอนเงินออกแล้ว
+                            <i class="fa-solid fa-circle-check"></i> ${isFirebaseEnabled ? 'สถานะปิดดีล ยังไม่ยืนยันการโอน' : 'จบดีลจำลอง ไม่มีการโอนเงินจริง'}
                         </div>
                     `;
                 } else if (activeRoom.escrowStatus === 'suspended') {
                     btnActionHtml = `
                         <div class="alert-box alert-danger text-center bg-red text-white">
-                            <i class="fa-solid fa-triangle-exclamation"></i> เงินกักเก็บถูกแช่ระงับ (ข้อพิพาท)
+                            <i class="fa-solid fa-triangle-exclamation"></i> ดีลมีข้อพิพาท ยังไม่ยืนยันยอดเงินจริง
                         </div>
                     `;
                 }
             } else {
-                btnActionHtml = `
+                btnActionHtml = prop.rejected ? `
+                    <div class="alert-box alert-warning text-center" role="status">
+                        <i class="fa-solid fa-ban"></i> ผู้ซื้อปฏิเสธข้อเสนอนี้แล้ว${activeRoom.escrowStatus === 'none' ? ' ส่งข้อเสนอใหม่ได้' : ''}
+                    </div>
+                ` : `
                     <div class="alert-box alert-info text-center">
                         <i class="fa-solid fa-store"></i> ใบเสนอราคาของคุณส่งออกไปแล้ว
                     </div>
@@ -2319,11 +2530,11 @@ function renderActiveChatMessagesUI() {
                             <div class="proposal-info">
                                 <h4>${escapeHtml(prop.name)}</h4>
                                 <p>${escapeHtml(prop.desc)}</p>
-                                <div class="proposal-price-tag">฿${prop.price.toLocaleString()}</div>
+                                <div class="proposal-price-tag">฿${Number(prop.price).toLocaleString()}</div>
                             </div>
                         </div>
                         <div class="proposal-footer" style="padding: 12px 14px;">
-                            <button class="btn-secondary btn-sm" style="width:100%; border-radius: var(--radius-sm); padding: 7px 12px; font-size: 11.5px; font-weight: 500;" onclick="showProposalDetail(decodeURIComponent('${encodeURIComponent(JSON.stringify({name:prop.name,price:prop.price,category:prop.category,desc:prop.desc,imageBase64:prop.imageBase64}))  }'))"><i class="fa-solid fa-eye"></i> ดูรายละเอียดสินค้า</button>
+                            <button class="btn-secondary btn-sm" style="width:100%; border-radius: var(--radius-sm); padding: 7px 12px; font-size: 11.5px; font-weight: 500;" onclick="showProposalDetail(decodeURIComponent('${encodeURIComponent(JSON.stringify({name:prop.name,price:prop.price,category:prop.category,desc:prop.desc,imageBase64:prop.imageBase64})).replace(/'/g, '%27')}'))"><i class="fa-solid fa-eye"></i> ดูรายละเอียดสินค้า</button>
                             ${btnActionHtml}
                         </div>
                     </div>
@@ -2331,10 +2542,10 @@ function renderActiveChatMessagesUI() {
             `;
         } else {
             const isSelf = msg.sender === state.loggedInUser.id;
-            const imgSrc = msg.imageBase64 || msg.image;
+            const imgSrc = safeChatImageSource(msg.imageBase64 || msg.image);
             const imgHtml = imgSrc ? `
                 <div class="chat-msg-img-wrap">
-                    <img src="${imgSrc}" alt="รูปภาพในแชท" class="chat-msg-img" onclick="openFullImageModal('${imgSrc}')" />
+                    <img src="${imgSrc}" alt="รูปภาพในแชท" class="chat-msg-img" onclick="openFullImageModal(this.src)" />
                 </div>
             ` : '';
             const textHtml = msg.text ? `<p style="margin: 0; word-break: break-word;">${escapeHtml(msg.text)}</p>` : '';
@@ -2344,7 +2555,7 @@ function renderActiveChatMessagesUI() {
                     <div class="msg-bubble">
                         ${imgHtml}
                         ${textHtml}
-                        <span class="msg-meta">${msg.timestamp}</span>
+                        <span class="msg-meta">${escapeHtml(msg.timestamp)}</span>
                     </div>
                 </div>
             `;
@@ -2357,15 +2568,25 @@ function renderActiveChatMessagesUI() {
     if (typeof updateProposalUI === 'function') updateProposalUI();
 }
 
+let chatImageSelectionRequest = 0;
+let chatImagePreparingKey = null;
 function handleChatImageSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-        showToast('⚠️ รูปภาพขนาดใหญ่เกิน 5MB', 'error');
-        return;
-    }
+    // Choosing a replacement invalidates any older resize callback and removes
+    // the old attachment, including when the new file fails validation.
+    removeChatPendingImage();
+    if (!validateImageFile(file)) return;
+    const roomId = state.activeRoomId;
+    const userId = state.loggedInUser?.id;
+    const request = ++chatImageSelectionRequest;
+    chatImagePreparingKey = `${userId}:${roomId}`;
+    const room = state.rooms.find(r => r.id === roomId);
+    if (room) applyChatComposerState(room, userId);
     
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== chatImageSelectionRequest || state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) return;
+        chatImagePreparingKey = null;
         window.pendingChatImageBase64 = resizedBase64;
         const previewBar = document.getElementById('chat-img-preview-bar');
         const previewThumb = document.getElementById('chat-img-preview-thumb');
@@ -2374,40 +2595,76 @@ function handleChatImageSelect(event) {
         if (previewThumb) previewThumb.src = resizedBase64;
         if (fileNameEl) fileNameEl.innerText = file.name || 'รูปภาพพร้อมส่ง';
         if (previewBar) previewBar.style.display = 'flex';
+        if (room) applyChatComposerState(room, userId);
+    }, function() {
+        if (request !== chatImageSelectionRequest) return;
+        chatImagePreparingKey = null;
+        showToast('อ่านรูปภาพไม่สำเร็จ กรุณาเลือกรูปใหม่', 'error');
+        if (room && state.activeRoomId === roomId) applyChatComposerState(room, userId);
     });
 }
 
 function removeChatPendingImage() {
+    chatImageSelectionRequest++;
+    chatImagePreparingKey = null;
     window.pendingChatImageBase64 = null;
     const previewBar = document.getElementById('chat-img-preview-bar');
     const fileInput = document.getElementById('chat-img-file-input');
     
     if (previewBar) previewBar.style.display = 'none';
     if (fileInput) fileInput.value = '';
+    const room = state.rooms.find(r => r.id === state.activeRoomId);
+    if (room && !chatMessageSending && state.loggedInUser) applyChatComposerState(room, state.loggedInUser.id);
 }
 
 function openFullImageModal(src) {
     const img = document.getElementById('full-image-viewer-src');
-    if (img) img.src = src;
+    const safeSource = safeChatImageSource(src) || (Object.values(MOCK_PHOTOS.evidence).includes(src) ? src : '');
+    if (!safeSource) return;
+    if (img) img.src = safeSource;
     openModal('modal-image-viewer');
 }
 
+let chatMessageSending = false;
+let chatMessageSendingKey = null;
 async function sendDealMessage() {
+    if (chatMessageSending) {
+        showToast('กำลังส่งข้อความก่อนหน้า กรุณารอสักครู่', 'info');
+        return;
+    }
+    if (chatImagePreparingKey === `${state.loggedInUser?.id}:${state.activeRoomId}`) {
+        showToast('กำลังเตรียมรูปภาพ กรุณารอสักครู่', 'info');
+        return;
+    }
     const input = document.getElementById('active-chat-input');
     const sendBtn = document.querySelector('.chat-input-area button.btn-primary');
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
+    const sessionUser = state.loggedInUser;
     
-    const text = input ? input.value.trim() : '';
+    const draftText = input ? input.value : '';
+    const text = draftText.trim();
     const pendingImage = window.pendingChatImageBase64 || null;
     
-    if (!activeRoom || (!text && !pendingImage)) return;
+    if (!activeRoom || (!text && !pendingImage) || !sessionUser) return;
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อความ', 'warning');
+        return;
+    }
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
+        return;
+    }
+    if (![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้', 'error');
+        return;
+    }
     
     if (activeRoom.escrowStatus === 'released' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
         showToast('🔒 ดีลนี้เสร็จสมบูรณ์เรียบร้อยแล้ว ไม่สามารถส่งข้อความได้อีก', 'warning');
         return;
     }
     
-    const userId = state.loggedInUser.id;
+    const userId = sessionUser.id;
     // Spec 1.3.1.2.3: the lock applies to this specific chat room, not to the
     // user's chats in general — key it on (user, room) so an offending user
     // can still message their other, unrelated deals.
@@ -2420,59 +2677,85 @@ async function sendDealMessage() {
         return;
     }
 
-    // UI Loading state
+    // Keep the draft and attachment until Firestore confirms the write.
+    chatMessageSending = true;
+    chatMessageSendingKey = `${userId}:${activeRoom.id}`;
     const originalBtnHtml = sendBtn ? sendBtn.innerHTML : '';
+    const status = document.getElementById('chat-compose-status');
+    const imageButton = document.getElementById('btn-chat-img-upload');
+    if (status) status.textContent = 'กำลังส่งข้อความ…';
     if (input) input.disabled = true;
+    if (imageButton) imageButton.disabled = true;
     if (sendBtn) {
         sendBtn.disabled = true;
         sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
     }
+    let sendFailed = false;
     
-    if (text) {
-        const isClean = await checkMessageFilter(text);
-        if (!isClean) {
-            if (input) input.disabled = false;
-            if (sendBtn) {
-                sendBtn.disabled = false;
-                sendBtn.innerHTML = originalBtnHtml;
+    try {
+        if (text && !(await checkMessageFilter(text))) {
+            if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id &&
+                (!isFirebaseEnabled || (auth?.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.uid === state.sessionAuthUid))) {
+                handleChatWarning(activeRoom.id);
             }
-            handleChatWarning(activeRoom.id);
             return;
         }
-    }
-    
-    if (input) {
-        input.disabled = false;
-        input.value = '';
-    }
-    if (sendBtn) {
-        sendBtn.disabled = false;
-        sendBtn.innerHTML = originalBtnHtml;
-    }
-    
-    const newMsg = {
-        sender: state.loggedInUser.id,
+        if (state.loggedInUser !== sessionUser || state.activeRoomId !== activeRoom.id) return;
+        if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+            showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อความ', 'warning');
+            return;
+        }
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
+            return;
+        }
+        const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
+        if (!currentRoom || ![currentRoom.buyerId, currentRoom.sellerId].includes(userId)) {
+            showToast('บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้', 'error');
+            return;
+        }
+        if (currentRoom.escrowStatus === 'released' || currentRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+            showToast('ดีลนี้ปิดแล้ว ส่งข้อความเพิ่มไม่ได้', 'warning');
+            return;
+        }
+        const newMsg = {
+        sender: userId,
         text: text,
         imageBase64: pendingImage,
         timestamp: getFormattedTime(),
         clientTimestamp: Date.now() // Sort key client-side
-    };
-    
-    removeChatPendingImage();
-    
-    if (isFirebaseEnabled) {
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            ...newMsg,
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp()
-        });
-    } else {
-        activeRoom.messages.push(newMsg);
-        state.activeRoomMessages = activeRoom.messages;
-        renderActiveChatMessagesUI();
-        
-        setTimeout(() => {
-            handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ');
-        }, 1500);
+        };
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            await db.collection('rooms').doc(activeRoom.id).collection('messages').add({
+                ...newMsg,
+                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp()
+            });
+        } else {
+            activeRoom.messages.push(newMsg);
+            state.activeRoomMessages = activeRoom.messages;
+            renderActiveChatMessagesUI();
+            setTimeout(() => handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ'), 1500);
+        }
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser && input?.value === draftText && window.pendingChatImageBase64 === pendingImage) {
+            if (input) input.value = '';
+            removeChatPendingImage();
+        }
+        const draftKey = `${userId}:${activeRoom.id}`;
+        const storedDraft = chatDrafts.get(draftKey);
+        if (storedDraft?.text === draftText && storedDraft.image === pendingImage) chatDrafts.delete(draftKey);
+    } catch (err) {
+        console.error('Sending message failed:', err);
+        sendFailed = true;
+    } finally {
+        chatMessageSending = false;
+        chatMessageSendingKey = null;
+        if (sendBtn) sendBtn.innerHTML = originalBtnHtml;
+        const visibleRoom = state.rooms.find(r => r.id === state.activeRoomId);
+        if (visibleRoom && state.loggedInUser) applyChatComposerState(visibleRoom, state.loggedInUser.id);
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser) {
+            if (sendFailed && status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';
+        }
     }
 }
 
@@ -2481,7 +2764,7 @@ function handleAutoResponseSimulation(room, text) {
     const partnerId = isBuyer ? room.sellerId : room.buyerId;
     
     if (text.toLowerCase().includes('ช่วย') || text.toLowerCase().includes('บอท') || text.includes('bot')) {
-        simulateChatbotResponse(room, 'ระบบป้องกันภัยของ FLIXO ยินดีต้อนรับ! เมื่อผู้ซื้อโอนเงินกักเก็บสำเร็จ ระบบจะล็อกเงินและกักเก็บไว้ที่ตัวกลางจนกว่าคุณจะกดปล่อยเงินให้ผู้ขาย กรุณาตรวจสอบสิทธิ์อย่างละเอียดก่อนกดยืนยันปล่อยเงินนะครับ');
+        simulateChatbotResponse(room, 'ระบบป้องกันภัยของ FLIXO ยินดีต้อนรับ! นี่คือโหมดจำลอง ไม่มีการรับ กัก หรือปล่อยเงินจริง กรุณาตรวจสอบข้อมูลคู่ค้าและหลักฐานก่อนทำรายการ');
         return;
     }
     
@@ -2519,7 +2802,7 @@ function handleAutoResponseSimulation(room, text) {
 function simulateChatbotResponse(room, text) {
     const chatbotMsg = {
         sender: 'system_bot',
-        text: `🤖 [AI FLIXO Chatbot]: ${text}`,
+        text: `🤖 [ข้อความระบบจำลอง]: ${text}`,
         timestamp: getFormattedTime(),
         clientTimestamp: Date.now()
     };
@@ -2536,9 +2819,16 @@ function simulateChatbotResponse(room, text) {
 }
 
 // Seller builds product cart card and posts to active room chat
-function sendProductProposal() {
+let proposalSending = false;
+async function sendProductProposal() {
+    if (proposalSending) return;
+    if (productImagePreparingKey === `${state.loggedInUser?.id}:${state.activeRoomId}`) {
+        showToast('กำลังเตรียมรูปสินค้า กรุณารอสักครู่', 'info');
+        return;
+    }
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
+    const sessionUser = state.loggedInUser;
     
     // ROLE CHECK: Only sellers can create product proposals
     const isSeller = activeRoom.sellerId === state.loggedInUser.id;
@@ -2546,9 +2836,21 @@ function sendProductProposal() {
         showToast('❌ เฉพาะผู้ขายเท่านั้นที่สามารถสร้างใบเสนอราคาได้', 'error');
         return;
     }
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อเสนอ', 'error');
+        return;
+    }
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติข้อเสนอให้สำเร็จก่อนส่งรายการ', 'warning');
+        return;
+    }
+    if (activeRoom.escrowStatus !== 'none' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+        showToast('ดีลนี้ไม่เปิดรับใบเสนอราคาแล้ว', 'warning');
+        return;
+    }
     
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('ระเบียบความปลอดภัย: สมาชิกทั่วไปทุกคนต้องผ่านการยืนยันตัวตน (e-KYC) ให้สำเร็จก่อนเริ่มส่งใบข้อเสนอขายในระบบ FLIXO');
         openKycModal();
@@ -2565,21 +2867,20 @@ function sendProductProposal() {
     }
     
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
-    if (sendBtn) {
-        sendBtn.disabled = true;
-        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...';
-    }
-    
     const name = document.getElementById('prop-name').value;
     const price = parseFloat(document.getElementById('prop-price').value.replace(/,/g, ''));
     const type = document.getElementById('prop-type').value;
     const category = document.getElementById('prop-category') ? document.getElementById('prop-category').value : 'other';
     const imageBase64 = window.propImageBase64 || null;
     const desc = document.getElementById('prop-desc').value;
+    const priceText = document.getElementById('prop-price').value;
     
     if (!name || isNaN(price) || price <= 0) {
         showToast('❌ กรุณากรอกชื่อสินค้าและราคาให้ถูกต้อง', 'error');
-        if (sendBtn) { sendBtn.disabled = false; sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท'; }
+        return;
+    }
+    if (!imageBase64) {
+        showToast('กรุณาแนบรูปสินค้าก่อนส่งใบเสนอราคา', 'error');
         return;
     }
     
@@ -2587,64 +2888,106 @@ function sendProductProposal() {
         name, price, type, category, desc, imageBase64
     };
     
-    if (isFirebaseEnabled) {
-        // Update Room price details
-        db.collection('rooms').doc(activeRoom.id).update({
-            escrowAmount: price
-        });
-        // Send proposal document
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            sender: state.loggedInUser.id,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            isProposal: true,
-            proposal: proposal
-        });
-        // Send system notice
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            sender: 'system',
-            text: `ผู้ขายออกสัญญาใบตกลงราคาเสนอ ฿${price.toLocaleString()} ผู้ซื้อสามารถแสกนพร้อมเพย์จ่ายเงินกักเก็บได้ทันที`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now() + 10,
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            isSystem: true
-        });
-    } else {
-        // Fallback local memory
-        activeRoom.messages.push({
-            sender: state.loggedInUser.id,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            isProposal: true,
-            proposal: proposal
-        });
-        activeRoom.escrowAmount = price;
-        activeRoom.messages.push({
-            sender: 'system',
-            text: `ผู้ขายออกข้อเสนอซื้อขายมูลค่า ฿${price.toLocaleString()} ผู้ซื้อสามารถกดเปิด QR ชำระเงิน เพื่อกักเก็บวงเงินได้ทันที`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now() + 10,
-            isSystem: true
-        });
-        updateViews();
-        window.propImageBase64 = null;
-        const previewWrap = document.getElementById('product-img-preview-wrap');
-        const placeholder = document.getElementById('upload-placeholder');
-        if (previewWrap) previewWrap.style.display = 'none';
-        if (placeholder) placeholder.style.display = 'flex';
-        const propImgFile = document.getElementById('prop-img-file');
-        if (propImgFile) propImgFile.value = '';
-        document.getElementById('prop-name').value = '';
-        document.getElementById('prop-price').value = '';
-        document.getElementById('prop-desc').value = '';
+    proposalSending = true;
+    if (sendBtn) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...';
+    }
+    try {
+        if (isFirebaseEnabled) {
+            if (!db) throw new Error('Firestore unavailable');
+            const roomRef = db.collection('rooms').doc(activeRoom.id);
+            const proposalRef = roomRef.collection('messages').doc();
+            const noticeRef = roomRef.collection('messages').doc();
+            const batch = db.batch();
+            const proposalTimestamp = Date.now();
+            batch.update(roomRef, { escrowAmount: price });
+            batch.set(proposalRef, {
+                sender: state.loggedInUser.id,
+                timestamp: getFormattedTime(),
+                clientTimestamp: proposalTimestamp,
+                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                isProposal: true,
+                proposal
+            });
+            batch.set(noticeRef, {
+                sender: 'system',
+                text: `ผู้ขายส่งใบเสนอราคา ฿${price.toLocaleString()} แล้ว ยังไม่เปิดรับชำระเงินจริง`,
+                timestamp: getFormattedTime(),
+                clientTimestamp: Date.now() + 10,
+                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                isSystem: true
+            });
+            await batch.commit();
+            if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+                activeRoom.escrowAmount = price;
+                if (!state.activeRoomMessages.some(m => m.isProposal && m.clientTimestamp === proposalTimestamp)) {
+                    state.activeRoomMessages.push({ sender: state.loggedInUser.id, isProposal: true, proposal, clientTimestamp: proposalTimestamp });
+                }
+                updateProposalUI();
+            }
+        } else {
+            // Fallback local memory
+            activeRoom.messages.push({
+                sender: state.loggedInUser.id,
+                timestamp: getFormattedTime(),
+                clientTimestamp: Date.now(),
+                isProposal: true,
+                proposal: proposal
+            });
+            activeRoom.escrowAmount = price;
+            activeRoom.messages.push({
+                sender: 'system',
+                text: `[โหมดจำลอง] ผู้ขายส่งใบเสนอราคา ฿${price.toLocaleString()} แล้ว ไม่มีการชำระเงินจริง`,
+                timestamp: getFormattedTime(),
+                clientTimestamp: Date.now() + 10,
+                isSystem: true
+            });
+            updateViews();
+        }
+        if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+            showToast('ส่งใบเสนอราคาแล้ว', 'success');
+        }
+        const formUnchanged = document.getElementById('prop-name').value === name &&
+            document.getElementById('prop-price').value === priceText &&
+            document.getElementById('prop-desc').value === desc &&
+            document.getElementById('prop-type').value === type &&
+            (document.getElementById('prop-category')?.value || 'other') === category;
+        if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id && window.propImageBase64 === imageBase64 && formUnchanged) {
+            window.propImageBase64 = null;
+            const previewWrap = document.getElementById('product-img-preview-wrap');
+            const placeholder = document.getElementById('upload-placeholder');
+            if (previewWrap) previewWrap.style.display = 'none';
+            if (placeholder) placeholder.style.display = 'flex';
+            const propImgFile = document.getElementById('prop-img-file');
+            if (propImgFile) propImgFile.value = '';
+            document.getElementById('prop-name').value = '';
+            document.getElementById('prop-price').value = '';
+            document.getElementById('prop-desc').value = '';
+        }
+    } catch (err) {
+        console.error('Sending proposal failed:', err);
+        if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+            showToast('ส่งใบเสนอราคาไม่สำเร็จ ข้อมูลยังอยู่ กรุณาลองอีกครั้ง', 'error');
+        }
+    } finally {
+        proposalSending = false;
+        if (sendBtn && state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id && !hasPendingProposal) {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท';
+        }
+        if (state.loggedInUser && state.activeRoomId) updateProposalUI();
     }
 }
 
 // QR payments
 function openPaymentQR(roomId, amount) {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดรับชำระเงินจริง: ต้องตรวจสถานะจากผู้ให้บริการก่อน', 'warning');
+        return;
+    }
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('ระเบียบความปลอดภัย: คุณต้องยืนยันตัวตน e-KYC ให้สำเร็จก่อนดำเนินขั้นตอนชำระเงิน');
         openKycModal();
@@ -2657,9 +3000,6 @@ function openPaymentQR(roomId, amount) {
     const targetRoom = state.rooms.find(r => r.id === roomId);
     if (targetRoom) {
         targetRoom.escrowAmount = amount;
-        if (isFirebaseEnabled && db) {
-            db.collection('rooms').doc(roomId).update({ escrowAmount: amount });
-        }
     }
     
     document.getElementById('qr-pay-amount').innerText = `฿${amount.toLocaleString()}`;
@@ -2668,71 +3008,77 @@ function openPaymentQR(roomId, amount) {
 }
 
 function simulateKycPaymentSuccess() {
+    if (isFirebaseEnabled) {
+        showToast('ไม่สามารถจำลองการชำระเงินในระบบที่เชื่อม Firebase', 'error');
+        return;
+    }
     const roomId = window.pendingPaymentRoomId || state.activeRoomId;
     const activeRoom = state.rooms.find(r => r.id === roomId);
     if (!activeRoom) return;
     
     const amount = window.pendingPaymentAmount || activeRoom.escrowAmount || 0;
-    activeRoom.escrowAmount = amount;
-    activeRoom.escrowStatus = 'held';
-    
     closeModal('modal-qr-pay');
-    
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(activeRoom.id).update({
-            escrowStatus: 'held',
-            escrowAmount: amount,
-            escrowMoneyState: 'กักเงินเข้ากระเป๋าบัญชีตัวกลางสำเร็จ'
-        });
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-            sender: 'system',
-            text: `ยอดเงินจำนวน ฿${amount.toLocaleString()} ถูกแสกนชำระและตรวจผ่าน API เข้ากักเก็บใน vault เรียบร้อยแล้ว ( Hold )`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            isSystem: true,
-            escrowState: 'held'
-        });
-    } else {
-        // Local Fallback
-        activeRoom.escrowStatus = 'held';
-        activeRoom.escrowAmount = amount;
-        activeRoom.escrowMoneyState = 'กักยอดเงินกลางระบบสำเร็จ';
-        activeRoom.messages.push({
-            sender: 'system',
-            text: `ยอดเงินจำนวน ฿${amount.toLocaleString()} ถูกแสกนชำระและตรวจผ่าน API เข้ากักเก็บใน vault เรียบร้อยแล้ว ( Hold )`,
-            timestamp: getFormattedTime(),
-            clientTimestamp: Date.now(),
-            isSystem: true,
-            escrowState: 'held'
-        });
-        updateViews();
-    }
-    showToast(`✅ ชำระเงินกักเก็บ ฿${amount.toLocaleString()} เข้าบัญชีกลางสำเร็จ!`, 'success');
+    // Local prototype only: no provider payment or held funds.
+    activeRoom.escrowStatus = 'held';
+    activeRoom.escrowAmount = amount;
+    activeRoom.escrowMoneyState = 'สถานะกักยอดจำลอง (ไม่มีเงินจริง)';
+    activeRoom.messages.push({
+        sender: 'system',
+        text: `[โหมดจำลอง] ตั้งสถานะกักยอด ฿${amount.toLocaleString()} เพื่อทดสอบขั้นตอนเท่านั้น ไม่มีการชำระหรือกักเงินจริง`,
+        timestamp: getFormattedTime(),
+        clientTimestamp: Date.now(),
+        isSystem: true,
+        escrowState: 'held'
+    });
+    updateViews();
+    showToast(`จำลองสถานะกักยอด ฿${amount.toLocaleString()} แล้ว (ไม่มีเงินจริง)`, 'success');
 }
 
 // Spec 1.3.1.10: buyer must attach a photo of the item's actual received
 // condition before confirming receipt; stored as dispute evidence alongside
 // the seller's pre-ship photo (submitTrackingNumber -> shipEvidenceImg).
+let receiptEvidenceRequest = 0;
+let buyerReceiptEvidenceKey = null;
+function clearReceiptEvidence() {
+    receiptEvidenceRequest++;
+    buyerReceiptEvidenceBase64 = null;
+    buyerReceiptEvidenceKey = null;
+    const input = document.getElementById('receipt-evidence-file-input');
+    const wrap = document.getElementById('receipt-evidence-preview-wrap');
+    if (input) input.value = '';
+    if (wrap) wrap.style.display = 'none';
+}
 function handleReceiptEvidenceSelect(event) {
+    if (isFirebaseEnabled) return;
     const file = event.target.files[0];
     if (!file) return;
     if (!validateImageFile(file)) return;
-
+    const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
+    const request = ++receiptEvidenceRequest;
+    buyerReceiptEvidenceBase64 = null;
+    buyerReceiptEvidenceKey = null;
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== receiptEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         buyerReceiptEvidenceBase64 = resizedBase64;
+        buyerReceiptEvidenceKey = key;
         const wrap = document.getElementById('receipt-evidence-preview-wrap');
         const img = document.getElementById('receipt-evidence-preview-img');
         const label = document.getElementById('confirm-receipt-btn-label');
         if (img) img.src = resizedBase64;
         if (wrap) wrap.style.display = 'block';
-        if (label) label.textContent = 'ตรวจของครบแล้ว & ปล่อยเงินโอน';
-        showToast('📸 แนบภาพสำเร็จ กดปุ่มอีกครั้งเพื่อยืนยันรับสินค้า', 'success');
+        if (label) label.textContent = 'ตรวจของครบแล้ว & จบดีลจำลอง';
+        showToast('📸 แนบภาพสำเร็จ กดอีกครั้งเพื่อจบดีลจำลอง', 'success');
     });
 }
 
 function triggerConfirmReceiptFlow(roomId) {
-    if (!buyerReceiptEvidenceBase64) {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดการยืนยันรับสินค้าและโอนเงินจริง', 'warning');
+        return;
+    }
+    const activeRoom = state.rooms.find(r => r.id === roomId);
+    if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'held') return;
+    if (!buyerReceiptEvidenceBase64 || buyerReceiptEvidenceKey !== `${state.loggedInUser.id}:${roomId}`) {
         showToast('📸 กรุณาแนบภาพสภาพสินค้าที่ได้รับก่อนยืนยันรับสินค้า', 'info');
         const input = document.getElementById('receipt-evidence-file-input');
         if (input) input.click();
@@ -2742,67 +3088,97 @@ function triggerConfirmReceiptFlow(roomId) {
 }
 
 function confirmEscrowReceipt(roomId) {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดการปล่อยเงิน: ต้องตรวจยอดและสั่งโอนผ่านผู้ให้บริการที่อนุมัติ', 'warning');
+        return;
+    }
     const activeRoom = state.rooms.find(r => r.id === roomId);
-    if (!activeRoom) return;
+    if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'held') return;
+    if (!buyerReceiptEvidenceBase64 || buyerReceiptEvidenceKey !== `${state.loggedInUser.id}:${roomId}`) return;
 
-    if (confirm('คุณแน่ใจว่าได้รับของครบถ้วนแล้ว? หลังจากกดยอมรับ ระบบจะปล่อยโอนเงินให้ฝั่งผู้ขายทันที ดีลนี้จะถือว่าเสร็จสมบูรณ์และปิดแชท')) {
+    if (confirm('คุณแน่ใจว่าได้รับของครบถ้วนแล้ว? ระบบจะจบดีลจำลองและปิดแชท ไม่มีการโอนเงินจริง')) {
         const receiptImg = buyerReceiptEvidenceBase64;
         const evidenceMsg = { sender: state.loggedInUser.id, text: '📸 ภาพสภาพสินค้าที่ได้รับจริง', image: receiptImg, timestamp: getFormattedTime(), clientTimestamp: Date.now() };
-        if (isFirebaseEnabled && db) {
-            db.collection('rooms').doc(activeRoom.id).update({
-                escrowStatus: 'released',
-                status: 'closed',
-                escrowMoneyState: 'โอนเงินเข้าบัญชีเรียบร้อย',
-                receiptEvidenceImg: receiptImg
-            });
-            db.collection('rooms').doc(activeRoom.id).collection('messages').add({ ...evidenceMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-            db.collection('rooms').doc(activeRoom.id).collection('messages').add({
-                sender: 'system',
-                text: `🔒 [ระบบตัวกลาง]: ผู้ซื้อกดยืนยันรับของสำเร็จ โอนเงิน ฿${activeRoom.escrowAmount.toLocaleString()} เข้าบัญชีเรียบร้อย จบดีลสมบูรณ์และปิดห้องแชทถาวร`,
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now() + 1,
-                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                isSystem: true,
-                escrowState: 'released'
-            });
-        } else {
             activeRoom.escrowStatus = 'released';
             activeRoom.status = 'closed';
-            activeRoom.escrowMoneyState = 'โอนเงินเข้าบัญชีเรียบร้อย';
+            activeRoom.escrowMoneyState = 'จบดีลจำลอง ไม่มีการโอนเงินจริง';
             activeRoom.receiptEvidenceImg = receiptImg;
             activeRoom.messages.push(evidenceMsg, {
                 sender: 'system',
-                text: `🔒 [ระบบตัวกลาง]: ผู้ซื้อกดยืนยันรับของสำเร็จ โอนเงิน ฿${activeRoom.escrowAmount.toLocaleString()} เข้าบัญชีเรียบร้อย จบดีลสมบูรณ์และปิดห้องแชทถาวร`,
+                text: `🔒 [โหมดจำลอง]: ผู้ซื้อยืนยันรับของและจบดีลจำลอง ฿${activeRoom.escrowAmount.toLocaleString()} ไม่มีการโอนเงินจริง`,
                 timestamp: getFormattedTime(),
                 clientTimestamp: Date.now() + 1,
                 isSystem: true,
                 escrowState: 'released'
             });
             updateViews();
-        }
-        buyerReceiptEvidenceBase64 = null;
-        showToast('🔒 ดีลเสร็จสมบูรณ์เรียบร้อยแล้ว', 'success');
+        clearReceiptEvidence();
+        showToast('🔒 จบดีลจำลองแล้ว ไม่มีการโอนเงินจริง', 'success');
     }
 }
 
 // File base64 trigger for dispute evidence photo upload (compressed to fit Firestore 1MB limits)
+let disputeEvidenceRequest = 0;
+let disputeEvidenceKey = null;
+let disputeFormRoomId = null;
+function clearDisputeEvidence() {
+    disputeEvidenceRequest++;
+    disputeEvidenceBase64 = null;
+    disputeEvidenceKey = null;
+    const input = document.getElementById('dispute-evidence-file');
+    const preview = document.getElementById('dispute-evidence-preview');
+    const status = document.getElementById('dispute-evidence-status');
+    if (input) input.value = '';
+    if (preview) preview.style.display = 'none';
+    if (status) status.textContent = '';
+}
 function handleDisputeFileChange(event) {
     const file = event.target.files[0];
     if (!file) return;
-    
+    // A replacement must invalidate the previous evidence even when its file
+    // type or size is rejected. Otherwise the old photo can be submitted by
+    // mistake while the picker shows a different selection.
+    clearDisputeEvidence();
+    if (!validateImageFile(file)) {
+        const status = document.getElementById('dispute-evidence-status');
+        if (status) status.textContent = 'รูปหลักฐานเดิมถูกล้างแล้ว กรุณาเลือกรูป JPG หรือ PNG ไม่เกิน 5MB';
+        return;
+    }
+    const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
+    if (disputeFormRoomId !== state.activeRoomId) return;
+    const request = ++disputeEvidenceRequest;
+    disputeEvidenceBase64 = null;
+    disputeEvidenceKey = null;
+    const status = document.getElementById('dispute-evidence-status');
+    const preview = document.getElementById('dispute-evidence-preview');
+    if (preview) preview.style.display = 'none';
+    if (status) status.textContent = 'กำลังเตรียมภาพหลักฐาน…';
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== disputeEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}` || disputeFormRoomId !== state.activeRoomId) return;
         disputeEvidenceBase64 = resizedBase64;
+        disputeEvidenceKey = key;
         const preview = document.getElementById('dispute-evidence-preview');
         if (preview) {
             preview.style.backgroundImage = `url('${resizedBase64}')`;
             preview.style.display = 'block';
         }
+        if (status) status.textContent = 'ภาพหลักฐานพร้อมส่ง';
+    }, function() {
+        if (request !== disputeEvidenceRequest) return;
+        if (status) status.textContent = 'อ่านภาพไม่สำเร็จ กรุณาเลือกใหม่';
     });
 }
 
 // Dispute modal trigger & submission
 function triggerOpenDisputeModal(roomId) {
-    const isAdmin = state.loggedInUser.phone === '0830158022' || state.loggedInUser.phone === '0831058022';
+    const targetRoomId = roomId || state.activeRoomId;
+    const room = state.rooms.find(r => r.id === targetRoomId);
+    const userId = state.loggedInUser?.id;
+    if (!room || targetRoomId !== state.activeRoomId || (room.buyerId !== userId && room.sellerId !== userId) || room.escrowStatus !== 'held' || room.hasDispute) {
+        showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
+        return;
+    }
+    const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('สมาชิกต้องยืนยันตัวตน (e-KYC) สำเร็จก่อนสร้างตั๋วพิพาทร้องเรียน');
         openKycModal();
@@ -2810,15 +3186,24 @@ function triggerOpenDisputeModal(roomId) {
     }
     
     // Auto-select category depending on buyer/seller role
-    const targetRoomId = roomId || state.activeRoomId;
-    const room = state.rooms.find(r => r.id === targetRoomId);
     const isSeller = room && room.sellerId === state.loggedInUser.id;
+    if (disputeFormRoomId !== targetRoomId) {
+        clearDisputeEvidence();
+        const reason = document.getElementById('dispute-reason');
+        if (reason) reason.value = '';
+    }
+    disputeFormRoomId = targetRoomId;
     const categorySelect = document.getElementById('dispute-category');
     
     if (categorySelect && isSeller) {
         categorySelect.value = 'buyer_scam';
     } else if (categorySelect) {
         categorySelect.value = 'scam';
+    }
+    const supportButton = document.getElementById('btn-admin-support-chat');
+    if (supportButton) {
+        supportButton.disabled = isFirebaseEnabled;
+        supportButton.textContent = isFirebaseEnabled ? 'ยังไม่เปิดแชทแอดมิน' : 'แชทแอดมินจำลอง';
     }
     
     document.getElementById('modal-dispute').style.display = 'flex';
@@ -2829,10 +3214,14 @@ async function startAdminSupportChat() {
         showToast('❌ กรุณาเข้าสู่ระบบก่อนใช้งานแชทแอดมิน', 'error');
         return;
     }
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่เปิดแชทแอดมินจริง: ต้องผูกกับบัญชีและสิทธิ์แอดมินฝั่งเซิร์ฟเวอร์ก่อน', 'warning');
+        return;
+    }
 
     const adminPartner = {
         id: '000-001',
-        name: 'FLIXO Support Admin',
+        name: 'FLIXO Support Admin [โหมดจำลอง]',
         phone: '0830158022',
         kycStatus: 'verified',
         avatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=admin'
@@ -2949,13 +3338,16 @@ async function startAdminSupportChat() {
     }
 }
 
+let disputeSubmitting = false;
 async function submitDispute() {
+    if (disputeSubmitting) return;
+    disputeSubmitting = true;
     const submitBtn = document.querySelector('button[onclick="submitDispute()"]');
     const originalBtnHtml = submitBtn ? submitBtn.innerHTML : 'ยืนยันเปิดข้อพิพาท';
     
     try {
         if (submitBtn) {
-            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังวิเคราะห์และส่งเรื่อง...';
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่งเรื่องให้ผู้ดูแล...';
             submitBtn.disabled = true;
         }
 
@@ -2963,6 +3355,20 @@ async function submitDispute() {
         if (!activeRoom) {
             alert('ไม่พบห้องดีลที่กำลังทำรายการ');
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
+            return;
+        }
+        const reporterId = state.loggedInUser?.id;
+        const sessionUser = state.loggedInUser;
+        if (activeRoom.buyerId !== reporterId && activeRoom.sellerId !== reporterId) {
+            showToast('เฉพาะคู่ค้าในดีลนี้เท่านั้นที่เปิดข้อพิพาทได้', 'error');
+            return;
+        }
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อพิพาท', 'error');
+            return;
+        }
+        if (activeRoom.escrowStatus !== 'held' || activeRoom.hasDispute) {
+            showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
             return;
         }
         
@@ -2994,22 +3400,31 @@ async function submitDispute() {
         const reason = contactDetail ? `${reasonInput}\n[ช่องทางติดต่อกลับ: ${contactChannel} -> ${contactDetail}]` : reasonInput;
         
         // MANDATORY REAL EVIDENCE UPLOAD
-        if (!disputeEvidenceBase64) {
+        if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) {
             alert('ความปลอดภัยของระบบ: กรุณาอัปโหลดรูปภาพหลักฐานการทุจริตอย่างน้อย 1 รูป เพื่อประกอบสำนวนร้องเรียน');
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
             return;
         }
+        const submittedEvidence = disputeEvidenceBase64;
         
-        // Simulate Typhoon AI Classification safely
+        // Queue for manual review without exposing chat or contact data to an AI API
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
         const aiAnalysis = await runAiDisputeClassification(messagesPool, reason, activeRoom.escrowAmount, category);
-        const reporterRole = activeRoom.buyerId === state.loggedInUser.id ? 'ผู้ซื้อ' : 'ผู้ขาย';
+        if (state.loggedInUser?.id !== reporterId || state.activeRoomId !== activeRoom.id) return;
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อพิพาท', 'error');
+            return;
+        }
+        if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) return;
+        const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
+        if (!currentRoom || currentRoom.escrowStatus !== 'held' || currentRoom.hasDispute) return;
+        const reporterRole = activeRoom.buyerId === reporterId ? 'ผู้ซื้อ' : 'ผู้ขาย';
         
         const disputeData = {
             roomId: activeRoom.id,
             buyerName: activeRoom.buyerName,
             sellerName: activeRoom.sellerName,
-            reporterId: state.loggedInUser.id,
+            reporterId,
             reporterRole: reporterRole,
             amount: activeRoom.escrowAmount,
             status: 'suspended',
@@ -3026,36 +3441,45 @@ async function submitDispute() {
         if (isFirebaseEnabled) {
             showToast('⏳ กำลังส่งเรื่องเข้าสู่ระบบ...', 'info');
             try {
-                const docRef = await db.collection('disputes').add(disputeData);
-                await db.collection('rooms').doc(activeRoom.id).update({
+                if (!db) throw new Error('Firestore unavailable');
+                const docRef = db.collection('disputes').doc();
+                const roomRef = db.collection('rooms').doc(activeRoom.id);
+                const noticeRef = roomRef.collection('messages').doc();
+                const batch = db.batch();
+                batch.set(docRef, disputeData);
+                batch.update(roomRef, {
                     escrowStatus: 'suspended',
-                    escrowMoneyState: 'ระงับวงเงินกลางชั่วคราว (ข้อร้องเรียนแอดมิน)',
+                    escrowMoneyState: 'มีข้อพิพาท ยังไม่ยืนยันยอดเงินจริงจากผู้ให้บริการ',
                     hasDispute: true
                 });
-                
-                await db.collection('rooms').doc(activeRoom.id).collection('messages').add({
+                batch.set(noticeRef, {
                     sender: 'system',
-                    text: `⚠️ เปิดตั๋วข้อพิพาท #${docRef.id.slice(0, 5)} โดย${reporterRole} [ร้องเรียน: ${getCategoryLabel(category)}] ล็อกยอดโอนชั่วคราวและส่งประวัติวิเคราะห์โดย Typhoon AI`,
+                    text: `⚠️ เปิดตั๋วข้อพิพาท #${docRef.id.slice(0, 5)} โดย${reporterRole} [ร้องเรียน: ${getCategoryLabel(category)}] ยังไม่ยืนยันยอดเงินจริงจากผู้ให้บริการ`,
                     timestamp: getFormattedTime(),
                     clientTimestamp: Date.now(),
                     serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
                     isSystem: true,
                     escrowState: 'suspended'
                 });
+                await batch.commit();
+                if (state.loggedInUser !== sessionUser || state.activeRoomId !== activeRoom.id ||
+                    disputeFormRoomId !== activeRoom.id || disputeEvidenceBase64 !== submittedEvidence) return;
                 
                 // Clear dispute form and state ONLY after successful upload
                 closeModal('modal-dispute');
-                disputeEvidenceBase64 = null;
+                clearDisputeEvidence();
                 document.getElementById('dispute-reason').value = '';
                 const fileInput = document.getElementById('dispute-evidence-file');
                 if (fileInput) fileInput.value = '';
                 const preview = document.getElementById('dispute-evidence-preview');
                 if (preview) preview.style.display = 'none';
                 
-                alert('ส่งเรื่องร้องเรียนสำเร็จ ปิดกั้นยอดโอนชั่วคราวและส่งตั๋วเข้าระบบแอดมินแล้ว');
+                alert('ส่งเรื่องร้องเรียนสำเร็จแล้ว สถานะดีลเป็นข้อพิพาท ยังไม่ยืนยันยอดเงินจริง');
             } catch (err) {
                 console.error("Firebase dispute upload error:", err);
-                alert("❌ เกิดข้อผิดพลาดในการส่งข้อมูล: " + err.message + "\nกรุณาลองใหม่อีกครั้ง");
+                if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id) {
+                    alert("❌ เกิดข้อผิดพลาดในการส่งข้อมูล: " + err.message + "\nกรุณาลองใหม่อีกครั้ง");
+                }
             }
         } else {
             // Local fallback path
@@ -3073,7 +3497,7 @@ async function submitDispute() {
             
             activeRoom.messages.push({
                 sender: 'system',
-                text: `⚠️ เปิดตั๋วข้อพิพาท #${disputeId} โดย${reporterRole} [ปัญหา: ${getCategoryLabel(category)}] ล็อกยอดโอนชั่วคราวและส่งประวัติวิเคราะห์โดย Typhoon AI`,
+                text: `⚠️ เปิดตั๋วข้อพิพาท #${disputeId} โดย${reporterRole} [ปัญหา: ${getCategoryLabel(category)}] บันทึกข้อพิพาทเพื่อรอผู้ดูแลตรวจสอบ (ยังไม่มีผลวิเคราะห์ AI)`,
                 timestamp: getFormattedTime(),
                 clientTimestamp: Date.now(),
                 isSystem: true,
@@ -3082,19 +3506,20 @@ async function submitDispute() {
             updateViews();
             
             closeModal('modal-dispute');
-            disputeEvidenceBase64 = null;
+            clearDisputeEvidence();
             document.getElementById('dispute-reason').value = '';
             const fileInput = document.getElementById('dispute-evidence-file');
             if (fileInput) fileInput.value = '';
             const preview = document.getElementById('dispute-evidence-preview');
             if (preview) preview.style.display = 'none';
             
-            alert('ส่งเรื่องร้องเรียนสำเร็จ ปิดกั้นยอดโอนชั่วคราวและส่งตั๋วเข้าระบบแอดมินแล้ว');
+            alert('บันทึกข้อพิพาทในโหมดจำลองแล้ว ไม่มีการกักหรือโอนเงินจริง');
         }
     } catch (e) {
         console.error("Error in submitDispute:", e);
         alert("❌ เกิดข้อผิดพลาดทางเทคนิค: " + e.message);
     } finally {
+        disputeSubmitting = false;
         if (submitBtn) { 
             submitBtn.innerHTML = originalBtnHtml; 
             submitBtn.disabled = false; 
@@ -3114,101 +3539,17 @@ function getCategoryLabel(cat) {
     return labels[cat] || cat;
 }
 
+// Until a trusted server proxy and reviewed data handling exist, dispute
+// evidence stays in FLIXO. Do not send private chat or contact details to an
+// AI provider from the browser or manufacture a confidence score.
 async function runAiDisputeClassification(chatLogs, reason, amount, category) {
-    try {
-        const logs = chatLogs || [];
-        const logTexts = logs.map(m => {
-            if (!m) return '';
-            const imgTag = (m.imageBase64 || m.image) ? '[แนบรูปภาพในแชท] ' : '';
-            if (m.text && !m.isSystem) return imgTag + m.text;
-            if (imgTag && !m.isSystem) return imgTag;
-            if (m.proposal && m.proposal.name) return `[ส่งข้อเสนอสินค้า: ${m.proposal.name} ราคา ${m.proposal.price} บาท]`;
-            return '';
-        }).filter(t => t.length > 0);
-        
-        const chatHistoryStr = logTexts.join('\n');
-        
-        const prompt = `
-คุณคือผู้พิพากษาและผู้ไกล่เกลี่ยในระบบ Escrow การซื้อขายออนไลน์ (ชื่อแพลตฟอร์ม Flixo)
-หน้าที่ของคุณคือการอ่าน "ประวัติการแชท" ระหว่างผู้ซื้อและผู้ขาย และ "เหตุผลที่ร้องเรียน" เพื่อจัดหมวดหมู่และแนะนำแนวทางแก้ไขให้แอดมินพิจารณา
-
-ข้อมูลคดี:
-- หมวดหมู่ที่ผู้ใช้เลือก: ${category}
-- ยอดเงินกักเก็บ (Escrow Amount): ${amount} บาท
-- ข้อความร้องเรียน: "${reason}"
-- ประวัติการแชท:
-${chatHistoryStr ? chatHistoryStr : '(ไม่มีประวัติการแชท)'}
-
-กรุณาวิเคราะห์และตอบกลับมาเป็น JSON FORMAT เท่านั้น โดยมีโครงสร้างดังนี้:
-{
-  "priority": "HIGH" | "MEDIUM" | "LOW",
-  "verdict": "REFUND_BUYER" | "RELEASE_SELLER" | "MANUAL_REVIEW",
-  "confidence": "เปอร์เซ็นต์ความมั่นใจ เช่น 95%",
-  "summary": "คำบรรยายสรุปเหตุการณ์และคำแนะนำสั้นๆ (ภาษาไทย ไม่เกิน 3 บรรทัด)",
-  "classifications": {
-    "problem": "ประเภทปัญหา เช่น หลอกลวง, สินค้าไม่ตรงปก, ขอกู้คืนบัญชี",
-    "goods": "ประเภทสินค้า เช่น สินค้าดิจิทัล, สินค้ากายภาพ",
-    "tier": "ระดับความเสียหาย เช่น Medium (1k-10k THB)"
-  }
-}
-หากไม่มีประวัติแชท หรือข้อมูลไม่ชัดเจน ให้ตั้ง priority เป็น MANUAL_REVIEW และ confidence ต่ำๆ
-ตอบกลับเป็น JSON บริสุทธิ์ (ห้ามมี Markdown \`\`\`json ครอบ)`;
-
-        const response = await fetch('https://api.opentyphoon.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${TYPHOON_API_KEY}`
-            },
-            body: JSON.stringify({
-                model: 'typhoon-v2.5-30b-a3b-instruct',
-                messages: [
-                    { role: 'system', content: 'You are a JSON-only API that outputs valid JSON without markdown wrapping.' },
-                    { role: 'user', content: prompt }
-                ],
-                temperature: 0.1,
-                max_tokens: 500
-            })
-        });
-
-        if (!response.ok) {
-            throw new Error(`Typhoon API error! status: ${response.status}`);
-        }
-
-        const data = await response.json();
-        let content = data.choices[0].message.content.trim();
-        
-        // Strip markdown if it was returned despite instructions
-        if (content.startsWith('```json')) {
-            content = content.replace(/^```json\n/, '').replace(/\n```$/, '');
-        } else if (content.startsWith('```')) {
-            content = content.replace(/^```\n/, '').replace(/\n```$/, '');
-        }
-        
-        const aiResult = JSON.parse(content);
-        
-        return {
-            priority: aiResult.priority || 'MEDIUM',
-            verdict: aiResult.verdict || 'MANUAL_REVIEW',
-            confidence: aiResult.confidence || '50%',
-            summary: aiResult.summary || 'ไม่สามารถสรุปข้อมูลได้',
-            classifications: {
-                problem: aiResult.classifications?.problem || 'Unknown',
-                goods: aiResult.classifications?.goods || 'Unknown',
-                tier: aiResult.classifications?.tier || 'Unknown'
-            }
-        };
-
-    } catch (err) {
-        console.error("Error in runAiDisputeClassification:", err);
-        return {
-            priority: 'MEDIUM',
-            verdict: 'MANUAL_REVIEW',
-            confidence: '50%',
-            summary: 'เกิดข้อผิดพลาดในการเชื่อมต่อ Typhoon AI: ' + err.message,
-            classifications: { problem: 'API Error', goods: 'Unknown', tier: 'Unknown' }
-        };
-    }
+    return {
+        priority: 'UNREVIEWED',
+        verdict: 'MANUAL_REVIEW',
+        confidence: 'ยังไม่ประเมิน',
+        summary: 'รอผู้ดูแลตรวจสอบหลักฐานและบทสนทนา',
+        classifications: { problem: 'Unknown', goods: 'Unknown', tier: 'Unknown' }
+    };
 }
 
 // Modal helpers; real manual KYC is implemented in kyc.js.
@@ -3289,27 +3630,27 @@ function renderAdminPanel() {
                 
                 let statusLabel = '';
                 if (d.status === 'suspended') statusLabel = '<span class="badge bg-red">ระงับเงินชั่วคราว</span>';
-                else if (d.status === 'resolved_refunded') statusLabel = '<span class="badge text-muted">คืนเงินผู้ซื้อแล้ว</span>';
-                else if (d.status === 'resolved_released') statusLabel = '<span class="badge status-green">โอนจ่ายผู้ขายแล้ว</span>';
+                else if (d.status === 'resolved_refunded') statusLabel = `<span class="badge text-muted">${isFirebaseEnabled ? 'บันทึกผลคืนเงิน (ยังไม่ยืนยันการโอน)' : 'จำลองคืนเงินผู้ซื้อ'}</span>`;
+                else if (d.status === 'resolved_released') statusLabel = `<span class="badge status-green">${isFirebaseEnabled ? 'บันทึกผลจ่ายเงิน (ยังไม่ยืนยันการโอน)' : 'จำลองจ่ายผู้ขาย'}</span>`;
                 
                 let priorityBadge = '';
                 if (d.aiPriority === 'HIGH') priorityBadge = '<span class="badge bg-red animate-pulse">HIGH</span>';
                 else if (d.aiPriority === 'MEDIUM') priorityBadge = '<span class="badge text-warning">MEDIUM</span>';
-                else priorityBadge = '<span class="badge text-muted">LOW</span>';
+                else priorityBadge = '<span class="badge text-muted">รอตรวจ</span>';
                 
                 const roomShortId = d.roomId ? (d.roomId.length > 8 ? d.roomId.slice(0,6) : d.roomId) : 'N/A';
                 
                 disputeHtml += `
-                    <tr ${isSelected} onclick="adminSelectDispute('${d.id}')">
-                        <td><strong>ดีล #${roomShortId}</strong><br><span class="text-muted font-10">${topic.substring(0, 20)}...</span></td>
-                        <td>${d.buyerName}</td>
-                        <td><strong>฿${d.amount.toLocaleString()}</strong></td>
+                    <tr ${isSelected} data-admin-action="select" data-dispute-id="${escapeHtml(d.id)}">
+                        <td><strong>ดีล #${escapeHtml(roomShortId)}</strong><br><span class="text-muted font-10">${escapeHtml(topic.substring(0, 20))}...</span></td>
+                        <td>${escapeHtml(d.buyerName)}</td>
+                        <td><strong>฿${(Number(d.amount) || 0).toLocaleString()}</strong></td>
                         <td>${priorityBadge}</td>
                         <td>${statusLabel}</td>
                         <td>
                             <div style="display:flex;gap:4px;">
-                                <button class="btn-primary btn-sm" onclick="event.stopPropagation(); adminSelectDispute('${d.id}')" style="border-radius: 100px; padding: 4px 10px; font-size: 11px;">วิเคราะห์ AI</button>
-                                <button class="btn-secondary btn-sm" onclick="event.stopPropagation(); toggleArchiveDispute('${d.id}')" title="${(state.archivedDisputes||[]).includes(d.id) ? 'นำกลับมา' : 'เก็บตั๋วนี้'}" style="border-radius: 100px; padding: 4px 8px; font-size: 11px;"><i class="fa-solid fa-${(state.archivedDisputes||[]).includes(d.id) ? 'inbox' : 'box-archive'}"></i></button>
+                                <button class="btn-primary btn-sm" data-admin-action="select" data-dispute-id="${escapeHtml(d.id)}" style="border-radius: 100px; padding: 4px 10px; font-size: 11px;">ดูข้อพิพาท</button>
+                                <button class="btn-secondary btn-sm" data-admin-action="archive" data-dispute-id="${escapeHtml(d.id)}" title="${(state.archivedDisputes||[]).includes(d.id) ? 'นำกลับมา' : 'เก็บตั๋วนี้'}" style="border-radius: 100px; padding: 4px 8px; font-size: 11px;"><i class="fa-solid fa-${(state.archivedDisputes||[]).includes(d.id) ? 'inbox' : 'box-archive'}"></i></button>
                             </div>
                         </td>
                     </tr>
@@ -3317,6 +3658,13 @@ function renderAdminPanel() {
             });
         }
         disputeTbody.innerHTML = disputeHtml;
+        disputeTbody.onclick = event => {
+            const target = event.target.closest('[data-admin-action]');
+            if (!target || !disputeTbody.contains(target)) return;
+            const id = target.dataset.disputeId;
+            if (target.dataset.adminAction === 'archive') toggleArchiveDispute(id);
+            else adminSelectDispute(id);
+        };
     }
     
     renderAdminInvestigatorCard();
@@ -3324,23 +3672,32 @@ function renderAdminPanel() {
 
 // Select dispute to load its chat messages in real-time for the admin investigator card
 function adminSelectDispute(id) {
+    if (isFirebaseEnabled && !hasAdminUiAccess()) return;
+    const request = ++adminDisputeMessageRequest;
+    const sessionUser = state.loggedInUser;
     state.activeDisputeId = id;
+    state.adminDisputeMessages = [];
     
     const ticket = state.disputes.find(d => d.id === id);
+    state.adminDisputeLogsState = ticket && isFirebaseEnabled ? 'loading' : 'ready';
+    updateViews();
     if (ticket && isFirebaseEnabled) {
         // Query the specific room messages for the admin view
         db.collection('rooms').doc(ticket.roomId).collection('messages').orderBy('clientTimestamp').get()
             .then(snapshot => {
+                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess()) return;
                 let msgs = [];
                 snapshot.forEach(doc => msgs.push(doc.data()));
                 state.adminDisputeMessages = msgs;
+                state.adminDisputeLogsState = 'ready';
                 updateViews();
             })
             .catch(err => {
+                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess()) return;
                 console.error("Error loading dispute logs:", err);
+                state.adminDisputeLogsState = 'error';
+                updateViews();
             });
-    } else {
-        updateViews();
     }
 }
 
@@ -3353,7 +3710,7 @@ function renderAdminInvestigatorCard() {
         card.innerHTML = `
             <div class="ai-empty-state-wrap">
                 <div class="ai-empty-icon"><i class="fa-solid fa-brain-circuit"></i></div>
-                <p>เลือกตั๋วข้อพิพาทในรายการด้านซ้าย เพื่อให้ AI สกัดข้อมูลและวิเคราะห์หลักฐานแชท</p>
+                <p>เลือกตั๋วข้อพิพาทเพื่อดูหลักฐานและบทสนทนา</p>
             </div>
         `;
         return;
@@ -3366,7 +3723,11 @@ function renderAdminInvestigatorCard() {
     const sourceMsgs = isFirebaseEnabled ? (state.adminDisputeMessages || []) : (activeRoom ? activeRoom.messages : []);
     const validMsgs = sourceMsgs.filter(m => !m.isSystem && !m.isProposal);
     
-    if (validMsgs.length === 0) {
+    if (isFirebaseEnabled && state.adminDisputeLogsState === 'loading') {
+        logsHtml = '<div class="text-muted font-11 text-center" style="padding: 10px;">กำลังโหลดบทสนทนา…</div>';
+    } else if (isFirebaseEnabled && state.adminDisputeLogsState === 'error') {
+        logsHtml = '<div class="text-muted font-11 text-center" style="padding: 10px;">โหลดบทสนทนาไม่สำเร็จ กดเลือกข้อพิพาทนี้เพื่อลองอีกครั้ง</div>';
+    } else if (validMsgs.length === 0) {
         logsHtml = `<div class="text-muted font-11 text-center" style="padding: 10px;">ไม่มีประวัติแชทเจรจาในห้องนี้</div>`;
     } else {
         const lastMsgs = validMsgs.slice(-4);
@@ -3384,30 +3745,34 @@ function renderAdminInvestigatorCard() {
             logsHtml += `
                 <div class="ai-chat-bubble ${isHighlighted ? 'highlighted' : ''}">
                     <span class="sender-name ${senderClass}">[${senderRoleText}]:</span>
-                    <span>${msgText}</span>
+                    <span>${escapeHtml(msgText)}</span>
                 </div>
             `;
         });
     }
     
     const isRefund = ticket.aiVerdict === 'REFUND_BUYER';
-    const verdictClass = isRefund ? 'verdict-refund' : 'verdict-release';
-    const verdictText = isRefund ? 'อนุมัติคืนเงินผู้ซื้อ (Refund Buyer)' : 'อนุมัติจ่ายเงินผู้ขาย (Release to Seller)';
+    const isRelease = ticket.aiVerdict === 'RELEASE_SELLER';
+    const verdictClass = isRefund ? 'verdict-refund' : (isRelease ? 'verdict-release' : '');
+    const verdictText = isRefund ? 'ข้อเสนอแนะ: ตรวจสอบการคืนเงินผู้ซื้อ'
+        : (isRelease ? 'ข้อเสนอแนะ: ตรวจสอบการจ่ายเงินผู้ขาย' : 'ยังไม่มีคำแนะนำผลคดี ให้แอดมินตรวจสอบหลักฐาน');
     
     let actionsHtml = '';
     if (ticket.status === 'suspended') {
-        actionsHtml = `
+        actionsHtml = isFirebaseEnabled
+            ? '<div class="alert-box alert-warning">ยังตัดสินการโอนเงินจริงไม่ได้: ต้องเชื่อมผู้ให้บริการและบังคับสิทธิ์แอดมินที่เซิร์ฟเวอร์</div>'
+            : `
             <div style="display: flex; gap: 8px; margin-top: 10px;">
-                <button class="btn-danger" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;" onclick="adminResolveDispute('${ticket.id}', 'refund')">
+                <button class="btn-danger" data-admin-verdict="refund" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;">
                     <i class="fa-solid fa-rotate-left"></i> คืนเงินผู้ซื้อ
                 </button>
-                <button class="btn-success" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;" onclick="adminResolveDispute('${ticket.id}', 'release')">
+                <button class="btn-success" data-admin-verdict="release" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;">
                     <i class="fa-solid fa-check"></i> ปล่อยยอดผู้ขาย
                 </button>
             </div>
         `;
     } else {
-        const label = ticket.status === 'resolved_refunded' ? 'คืนเงินผู้ซื้อเรียบร้อย' : 'ปล่อยยอดเงินผู้ขายเรียบร้อย';
+        const label = ticket.status === 'resolved_refunded' ? 'บันทึกผลคืนเงิน' : 'บันทึกผลปล่อยยอด';
         actionsHtml = `
             <div class="alert-box alert-info text-center" style="margin-top: 10px; font-size: 12px;">
                 <i class="fa-solid fa-lock"></i> คำตัดสินสิ้นสุด: ${label}
@@ -3415,7 +3780,9 @@ function renderAdminInvestigatorCard() {
         `;
     }
     
-    const imgUrl = ticket.evidenceImg || (MOCK_PHOTOS.evidence && MOCK_PHOTOS.evidence[ticket.evidence]) || null;
+    const imgUrl = ticket.evidenceImg
+        ? safeChatImageSource(ticket.evidenceImg)
+        : (MOCK_PHOTOS.evidence && MOCK_PHOTOS.evidence[ticket.evidence]) || '';
     
     // Classifications Fallback logic
     let problemVal = (ticket.classifications && ticket.classifications.problem && ticket.classifications.problem !== 'API Error' && ticket.classifications.problem !== 'Unknown')
@@ -3430,7 +3797,7 @@ function renderAdminInvestigatorCard() {
         ? ticket.classifications.tier 
         : `฿${(ticket.amount || 0).toLocaleString()}`;
         
-    let confidenceVal = ticket.confidence || '92%';
+    let confidenceVal = ticket.confidence || 'ไม่ระบุ';
     
     card.innerHTML = `
         <div class="ai-details-wrapper">
@@ -3438,8 +3805,8 @@ function renderAdminInvestigatorCard() {
             <div class="ai-header-card">
                 <i class="fa-solid fa-microchip"></i>
                 <div>
-                    <strong>Typhoon LLM AI Analytics</strong>
-                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 1px;">จัดลำดับความสำคัญและคัดแยกประวัติหลักฐานอัตโนมัติ</div>
+                    <strong>ข้อมูลประกอบการตรวจข้อพิพาท</strong>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 1px;">ข้อมูลที่ผู้ใช้ส่งมา ยังไม่ผ่านการวิเคราะห์ AI</div>
                 </div>
             </div>
             
@@ -3447,16 +3814,16 @@ function renderAdminInvestigatorCard() {
             <div class="ai-card-section">
                 <div class="ai-card-section-title"><i class="fa-solid fa-tags" style="color:var(--accent);"></i> หมวดหมู่ประเมิน 3 มิติ</div>
                 <div class="ai-classification-badges">
-                    <span class="ai-badge"><i class="fa-solid fa-triangle-exclamation"></i> ปัญหา: ${problemVal}</span>
-                    <span class="ai-badge"><i class="fa-solid fa-box"></i> สินค้า: ${goodsVal}</span>
-                    <span class="ai-badge"><i class="fa-solid fa-coins"></i> มูลค่า: ${tierVal}</span>
+                    <span class="ai-badge"><i class="fa-solid fa-triangle-exclamation"></i> ปัญหา: ${escapeHtml(problemVal)}</span>
+                    <span class="ai-badge"><i class="fa-solid fa-box"></i> สินค้า: ${escapeHtml(goodsVal)}</span>
+                    <span class="ai-badge"><i class="fa-solid fa-coins"></i> มูลค่า: ${escapeHtml(tierVal)}</span>
                 </div>
             </div>
             
             <!-- Summary of Claim -->
             <div class="ai-card-section">
                 <div class="ai-card-section-title"><i class="fa-solid fa-quote-left" style="color:var(--accent);"></i> สรุปข้อร้องเรียนผู้ร้อง</div>
-                <div class="ai-quote-box">"${ticket.reason || 'ไม่มีรายละเอียดระบุเพิ่มเติม'}"</div>
+                <div class="ai-quote-box">"${escapeHtml(ticket.reason || 'ไม่มีรายละเอียดระบุเพิ่มเติม')}"</div>
             </div>
             
             <!-- Chat Excerpts -->
@@ -3468,8 +3835,8 @@ function renderAdminInvestigatorCard() {
             <!-- AI Verdict Recommendation -->
             <div class="ai-verdict-card ${verdictClass}">
                 <div class="ai-verdict-header">
-                    <span><i class="fa-solid fa-gavel"></i> ผลวิเคราะห์ Typhoon LLM</span>
-                    <span>ความน่าเชื่อถือ ${confidenceVal}</span>
+                    <span><i class="fa-solid fa-gavel"></i> สถานะการพิจารณา</span>
+                    <span>ผลประเมิน ${escapeHtml(confidenceVal)}</span>
                 </div>
                 <div class="ai-verdict-main">${verdictText}</div>
             </div>
@@ -3478,7 +3845,7 @@ function renderAdminInvestigatorCard() {
             ${imgUrl ? `
             <div class="ai-card-section">
                 <div class="ai-card-section-title"><i class="fa-solid fa-image" style="color:var(--accent);"></i> รูปภาพหลักฐานแนบ (คลิกขยายดูรูปใหญ่)</div>
-                <div class="ai-evidence-img-container" onclick="openImageViewerModal('${imgUrl}')">
+                <div class="ai-evidence-img-container" id="admin-dispute-evidence">
                     <img src="${imgUrl}" alt="หลักฐาน" class="ai-evidence-img">
                 </div>
             </div>
@@ -3491,9 +3858,18 @@ function renderAdminInvestigatorCard() {
             </div>
         </div>
     `;
+    const evidence = card.querySelector('#admin-dispute-evidence');
+    if (evidence) evidence.onclick = () => openFullImageModal(imgUrl);
+    card.querySelectorAll('[data-admin-verdict]').forEach(button => {
+        button.onclick = () => adminResolveDispute(ticket.id, button.dataset.adminVerdict);
+    });
 }
 
 function adminResolveDispute(disputeId, verdict) {
+    if (isFirebaseEnabled) {
+        showToast('ยังตัดสินการโอนเงินจริงไม่ได้: ต้องตรวจธุรกรรมผ่านผู้ให้บริการและสิทธิ์แอดมินที่เซิร์ฟเวอร์', 'error');
+        return;
+    }
     const ticket = state.disputes.find(d => d.id === disputeId);
     if (!ticket) return;
 
@@ -3503,26 +3879,6 @@ function adminResolveDispute(disputeId, verdict) {
     }
 
     if (confirm('ยืนยันคำตัดสินการจ่ายเงินนี้หรือไม่?')) {
-        if (isFirebaseEnabled) {
-            db.collection('disputes').doc(disputeId).update({
-                status: verdict === 'refund' ? 'resolved_refunded' : 'resolved_released',
-                resolvedAt: Date.now()
-            });
-            db.collection('rooms').doc(ticket.roomId).update({
-                escrowStatus: 'released',
-                status: 'closed',
-                escrowMoneyState: verdict === 'refund' ? 'แอดมินยกเลิกดีลและคืนเงินผู้ซื้อ' : 'แอดมินปิดการระงับและปล่อยเงินโอนผู้ขาย'
-            });
-            db.collection('rooms').doc(ticket.roomId).collection('messages').add({
-                sender: 'system',
-                text: `⚖️ [คำตัดสินแอดมิน]: สิ้นสุดข้อพิพาท ทำการโอนย้ายยอดเงินจำนวน ฿${ticket.amount.toLocaleString()} ${verdict === 'refund' ? 'คืนผู้ซื้อ' : 'เข้าผู้ขาย'} เรียบร้อยแล้ว (ปิดดีลและห้องแชทถาวร)`,
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now(),
-                serverTimestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                isSystem: true,
-                escrowState: 'released'
-            });
-        } else {
             const activeRoom = state.rooms.find(r => r.id === ticket.roomId);
             if (!activeRoom) return;
             
@@ -3530,10 +3886,10 @@ function adminResolveDispute(disputeId, verdict) {
             if (verdict === 'refund') {
                 ticket.status = 'resolved_refunded';
                 activeRoom.escrowStatus = 'released';
-                activeRoom.escrowMoneyState = 'แอดมินสั่งยกเลิกดีลและคืนเงินผู้ซื้อสำเร็จ';
+                activeRoom.escrowMoneyState = 'จำลองผลคืนเงินผู้ซื้อ (ไม่มีเงินจริง)';
                 activeRoom.messages.push({
                     sender: 'system',
-                    text: `⚖️ [คำตัดสินแอดมิน]: ข้อพิพาทได้รับอนุมัติ คืนเงิน ฿${activeRoom.escrowAmount.toLocaleString()} แก่ผู้ซื้อเรียบร้อย (ปิดดีลและห้องแชทถาวร)`,
+                    text: `⚖️ [โหมดจำลอง]: บันทึกผลคืนยอด ฿${activeRoom.escrowAmount.toLocaleString()} ให้ผู้ซื้อ ไม่มีการโอนเงินจริง`,
                     timestamp: getFormattedTime(),
                     clientTimestamp: Date.now(),
                     isSystem: true,
@@ -3542,10 +3898,10 @@ function adminResolveDispute(disputeId, verdict) {
             } else {
                 ticket.status = 'resolved_released';
                 activeRoom.escrowStatus = 'released';
-                activeRoom.escrowMoneyState = 'แอดมินสั่งปล่อยเงินดีลให้ผู้ขายสำเร็จ';
+                activeRoom.escrowMoneyState = 'จำลองผลปล่อยยอดผู้ขาย (ไม่มีเงินจริง)';
                 activeRoom.messages.push({
                     sender: 'system',
-                    text: `⚖️ [คำตัดสินแอดมิน]: ข้อพิพาทถูกปฏิเสธ ปล่อยเงิน ฿${activeRoom.escrowAmount.toLocaleString()} แก่ผู้ขายเรียบร้อย (ปิดดีลและห้องแชทถาวร)`,
+                    text: `⚖️ [โหมดจำลอง]: บันทึกผลปล่อยยอด ฿${activeRoom.escrowAmount.toLocaleString()} ให้ผู้ขาย ไม่มีการโอนเงินจริง`,
                     timestamp: getFormattedTime(),
                     clientTimestamp: Date.now(),
                     isSystem: true,
@@ -3553,7 +3909,6 @@ function adminResolveDispute(disputeId, verdict) {
                 });
             }
             updateViews();
-        }
     }
 }
 
@@ -3582,12 +3937,35 @@ function formatPriceInput(el) {
     el.value = raw ? parseInt(raw, 10).toLocaleString('th-TH') : '';
 }
 
+let productImageRequest = 0;
+let productImagePreparingKey = null;
 function handleProductImageUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { showToast('❌ ไฟล์ใหญ่เกิน 5MB', 'error'); return; }
+    // Replacing a photo invalidates the old offer image and any pending resize,
+    // even when the newly selected file is rejected.
+    removeProductImage();
+    if (!validateImageFile(file)) {
+        const status = document.getElementById('proposal-upload-status');
+        if (status) status.textContent = 'รูปสินค้าเดิมถูกล้างแล้ว กรุณาเลือก JPG หรือ PNG ไม่เกิน 5MB';
+        return;
+    }
+    const roomId = state.activeRoomId;
+    const userId = state.loggedInUser?.id;
+    const request = ++productImageRequest;
+    productImagePreparingKey = `${userId}:${roomId}`;
+    const status = document.getElementById('proposal-upload-status');
+    if (status) status.textContent = 'กำลังเตรียมรูปสินค้า…';
+    updateProposalUI();
     
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== productImageRequest) return;
+        productImagePreparingKey = null;
+        if (state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) {
+            if (status) status.textContent = '';
+            updateProposalUI();
+            return;
+        }
         window.propImageBase64 = resizedBase64;
         const preview = document.getElementById('product-img-preview');
         const wrap = document.getElementById('product-img-preview-wrap');
@@ -3595,10 +3973,25 @@ function handleProductImageUpload(event) {
         if (preview) preview.src = resizedBase64;
         if (wrap) wrap.style.display = 'block';
         if (placeholder) placeholder.style.display = 'none';
+        if (status) status.textContent = '';
+        updateProposalUI();
+    }, function() {
+        if (request !== productImageRequest) return;
+        productImagePreparingKey = null;
+        if (state.activeRoomId !== roomId || state.loggedInUser?.id !== userId) {
+            if (status) status.textContent = '';
+            updateProposalUI();
+            return;
+        }
+        if (status) status.textContent = 'อ่านรูปสินค้าไม่สำเร็จ กรุณาเลือกใหม่';
+        showToast('อ่านรูปสินค้าไม่สำเร็จ กรุณาเลือกใหม่', 'error');
+        updateProposalUI();
     });
 }
 
 function removeProductImage() {
+    productImageRequest++;
+    productImagePreparingKey = null;
     window.propImageBase64 = null;
     const wrap = document.getElementById('product-img-preview-wrap');
     const placeholder = document.getElementById('upload-placeholder');
@@ -3606,6 +3999,9 @@ function removeProductImage() {
     if (wrap) wrap.style.display = 'none';
     if (placeholder) placeholder.style.display = 'flex';
     if (input) input.value = '';
+    const status = document.getElementById('proposal-upload-status');
+    if (status) status.textContent = '';
+    updateProposalUI();
 }
 
 function updateWordCount() {
@@ -3631,9 +4027,10 @@ function showProposalDetail(propJson) {
             electronics:'🔌 เครื่องใช้ไฟฟ้า', beauty:'💄 เครื่องสำอาง',
             sport:'⚽ กีฬา', vehicle:'🚗 รถยนต์', digital:'💻 ดิจิทัล', other:'📦 อื่นๆ'
         };
-        const catLabel = categoryLabels[prop.category] || prop.category || 'สินค้าทั่วไป';
-        const imgHtml = prop.imageBase64 
-            ? `<img src="${prop.imageBase64}" alt="product" style="max-width:100%;max-height:260px;border-radius:12px;object-fit:contain;margin-bottom:15px;display:block;margin-left:auto;margin-right:auto;">`
+        const catLabel = escapeHtml(categoryLabels[prop.category] || prop.category || 'สินค้าทั่วไป');
+        const safeProductImage = safeChatImageSource(prop.imageBase64);
+        const imgHtml = safeProductImage
+            ? `<img src="${safeProductImage}" alt="product" style="max-width:100%;max-height:260px;border-radius:12px;object-fit:contain;margin-bottom:15px;display:block;margin-left:auto;margin-right:auto;">`
             : `<div style="font-size:72px;text-align:center;padding:20px;">${getCategoryEmoji(prop.category)}</div>`;
         document.getElementById('modal-product-detail-body').innerHTML = `
             <div>${imgHtml}</div>
@@ -3648,30 +4045,45 @@ function showProposalDetail(propJson) {
     } catch(e) { console.error(e); }
 }
 
-function submitBankAccount() {
-    const bank = document.getElementById('bank-name-select').value;
-    const num = document.getElementById('bank-account-number').value.trim();
-    const name = document.getElementById('bank-account-name').value.trim();
-    if (!num || !name) { showToast('❌ กรุณากรอกข้อมูลให้ครบ', 'error'); return; }
-    state.loggedInUser.bankInfo = { bank, accountNumber: num, accountName: name };
-    if (isFirebaseEnabled && db) {
-        db.collection('users').doc(state.loggedInUser.id).update({ bankInfo: state.loggedInUser.bankInfo });
+function openBankAccountModal() {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่รับข้อมูลบัญชีธนาคาร: ต้องมีผู้ให้บริการโอนเงินที่อนุมัติและตรวจความปลอดภัยก่อน', 'warning');
+        return;
     }
+    openModal('modal-bank-account');
+}
+
+function submitBankAccount() {
+    if (isFirebaseEnabled) {
+        showToast('ยังไม่รับข้อมูลบัญชีธนาคารในระบบออนไลน์', 'warning');
+        return;
+    }
+    if (!state.loggedInUser) return;
+    const bank = document.getElementById('bank-name-select').value;
+    const num = document.getElementById('bank-account-number').value.replace(/\D/g, '');
+    const name = document.getElementById('bank-account-name').value.trim();
+    if (!/^\d{10,12}$/.test(num) || !name) { showToast('กรุณากรอกชื่อและเลขบัญชี 10–12 หลักให้ถูกต้อง', 'error'); return; }
+    state.loggedInUser.bankInfo = { bank, accountNumber: num, accountName: name };
     closeModal('modal-bank-account');
     updateBankInfoDisplay();
-    showToast('✅ บันทึกข้อมูลธนาคารเรียบร้อย', 'success');
+    showToast('บันทึกบัญชีสำหรับโหมดจำลองในเครื่องแล้ว ไม่มีการโอนเงินจริง', 'success');
 }
 
 function updateBankInfoDisplay() {
     const bi = state.loggedInUser && state.loggedInUser.bankInfo;
     const box = document.getElementById('dashboard-bank-info');
     const detail = document.getElementById('bank-info-display');
+    if (isFirebaseEnabled) {
+        if (box) box.style.display = 'none';
+        return;
+    }
     if (bi && box && detail) {
         box.style.display = 'block';
+        const masked = String(bi.accountNumber || '').replace(/\D/g, '').replace(/.(?=.{4})/g, '•');
         detail.innerHTML = `
-            <span>ธนาคาร</span> ${bi.bank}<br>
-            <span>ชื่อบัญชี</span> ${bi.accountName}<br>
-            <span>เลขบัญชี</span> ${bi.accountNumber}
+            <span>ธนาคาร</span> ${escapeHtml(bi.bank)}<br>
+            <span>ชื่อบัญชี</span> ${escapeHtml(bi.accountName)}<br>
+            <span>เลขบัญชี</span> ${escapeHtml(masked)}
         `;
     } else if (box) {
         box.style.display = 'none';
@@ -3680,51 +4092,93 @@ function updateBankInfoDisplay() {
 
 // Spec 1.3.1.9: seller must attach a real photo of the item's condition
 // before shipping; stored as dispute evidence.
+let shipEvidenceRequest = 0;
+let sellerShipEvidenceKey = null;
+let trackingSubmitting = false;
+function clearShipEvidence() {
+    shipEvidenceRequest++;
+    sellerShipEvidenceBase64 = null;
+    sellerShipEvidenceKey = null;
+    const input = document.getElementById('ship-evidence-file-input');
+    const wrap = document.getElementById('ship-evidence-preview-wrap');
+    const label = document.getElementById('ship-evidence-btn-label');
+    if (input) input.value = '';
+    if (wrap) wrap.style.display = 'none';
+    if (label) label.textContent = 'แนบภาพสภาพสินค้า';
+}
 function handleShipEvidenceSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
     if (!validateImageFile(file)) return;
-
+    const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
+    const request = ++shipEvidenceRequest;
+    sellerShipEvidenceBase64 = null;
+    sellerShipEvidenceKey = null;
+    const label = document.getElementById('ship-evidence-btn-label');
+    if (label) label.textContent = 'กำลังเตรียมภาพ…';
     resizeBase64ImageFromFile(file, function(resizedBase64) {
+        if (request !== shipEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         sellerShipEvidenceBase64 = resizedBase64;
+        sellerShipEvidenceKey = key;
         const wrap = document.getElementById('ship-evidence-preview-wrap');
         const img = document.getElementById('ship-evidence-preview-img');
-        const label = document.getElementById('ship-evidence-btn-label');
         if (img) img.src = resizedBase64;
         if (wrap) wrap.style.display = 'block';
         if (label) label.textContent = 'เปลี่ยนภาพสภาพสินค้า';
+    }, function() {
+        if (request !== shipEvidenceRequest) return;
+        if (label) label.textContent = 'แนบภาพสภาพสินค้า';
+        showToast('อ่านภาพไม่สำเร็จ กรุณาเลือกใหม่', 'error');
     });
 }
 
-function submitTrackingNumber() {
+async function submitTrackingNumber() {
+    if (trackingSubmitting) return;
+    if (isFirebaseEnabled) {
+        showToast('ยังแจ้งจัดส่งไม่ได้: ต้องยืนยันรับชำระจากผู้ให้บริการที่เซิร์ฟเวอร์ก่อน', 'warning');
+        return;
+    }
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
+    const userId = state.loggedInUser?.id;
+    if (activeRoom.sellerId !== userId || activeRoom.escrowStatus !== 'held' || activeRoom.trackingNumber) {
+        showToast('ดีลนี้ไม่เปิดให้แจ้งจัดส่ง', 'warning');
+        return;
+    }
     const carrier = document.getElementById('tracking-carrier').value;
     const number = document.getElementById('tracking-number').value.trim();
     if (!number) { showToast('❌ กรุณากรอกเลขพัสดุ', 'error'); return; }
-    if (!sellerShipEvidenceBase64) { showToast('📸 กรุณาแนบภาพสภาพสินค้าก่อนจัดส่งก่อนส่งข้อมูลพัสดุ', 'error'); return; }
+    if (!sellerShipEvidenceBase64 || sellerShipEvidenceKey !== `${userId}:${activeRoom.id}`) { showToast('📸 กรุณาแนบภาพสภาพสินค้าของดีลนี้ก่อนแจ้งจัดส่ง', 'error'); return; }
     const carrierLabels = { flash:'Flash Express', jt:'J&T Express', thpost:'ไปรษณีย์ไทย', kerry:'Kerry Express', dhl:'DHL', scg:'SCG Express', digital:'ส่งมอบดิจิทัล' };
     const carrierName = carrierLabels[carrier] || carrier;
-    const trackMsg = { sender: 'system', text: `📦 ผู้ขายแจ้งจัดส่งพัสดุแล้ว | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
+    const trackMsg = { sender: 'system', text: `📦 [โหมดจำลอง] ผู้ขายแจ้งเลขพัสดุ | ขนส่ง: ${carrierName} | เลขพัสดุ: ${number}`, timestamp: getFormattedTime(), clientTimestamp: Date.now(), isSystem: true };
     // Post the seller's condition-before-shipping photo as a regular chat message
     // (sender = seller) so it renders inline and is retrievable as dispute evidence.
     const evidenceMsg = { sender: state.loggedInUser.id, text: '📸 ภาพสภาพสินค้าก่อนจัดส่ง', image: sellerShipEvidenceBase64, timestamp: getFormattedTime(), clientTimestamp: Date.now() + 1 };
-    activeRoom.trackingNumber = number;
-    activeRoom.trackingCarrier = carrier;
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({ ...trackMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-        db.collection('rooms').doc(activeRoom.id).collection('messages').add({ ...evidenceMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
-        db.collection('rooms').doc(activeRoom.id).update({ trackingNumber: number, trackingCarrier: carrier, trackingSubmittedAt: Date.now(), shipEvidenceImg: sellerShipEvidenceBase64 });
-    } else {
+    const button = document.getElementById('btn-submit-tracking');
+    const originalLabel = button?.innerHTML;
+    trackingSubmitting = true;
+    if (button) { button.disabled = true; button.innerHTML = 'กำลังบันทึก…'; }
+    try {
         activeRoom.messages.push(trackMsg, evidenceMsg);
-        activeRoom.shipEvidenceImg = sellerShipEvidenceBase64;
         state.activeRoomMessages = activeRoom.messages;
         renderActiveChatMessagesUI();
+        activeRoom.trackingNumber = number;
+        activeRoom.trackingCarrier = carrier;
+        activeRoom.shipEvidenceImg = evidenceMsg.image;
+        if (state.activeRoomId === activeRoom.id && state.loggedInUser?.id === userId) {
+            clearShipEvidence();
+            const tf = document.getElementById('seller-tracking-form');
+            if (tf) tf.style.display = 'none';
+        }
+        showToast('📦 แจ้งเลขพัสดุและภาพสภาพสินค้าเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+        console.error('Submitting tracking failed:', err);
+        showToast('บันทึกเลขพัสดุไม่สำเร็จ ข้อมูลยังอยู่ กรุณาลองอีกครั้ง', 'error');
+    } finally {
+        trackingSubmitting = false;
+        if (button) { button.disabled = false; button.innerHTML = originalLabel; }
     }
-    sellerShipEvidenceBase64 = null;
-    const tf = document.getElementById('seller-tracking-form');
-    if (tf) tf.style.display = 'none';
-    showToast('📦 แจ้งเลขพัสดุและภาพสภาพสินค้าเรียบร้อยแล้ว', 'success');
 }
 
 function toggleArchiveDispute(disputeId) {
@@ -3742,20 +4196,17 @@ function toggleArchivedDisputes() {
     renderAdminPanel();
 }
 
-function rejectProposal(roomId, msgTimestamp) {
+let proposalRejectingKey = null;
+async function rejectProposal(roomId, msgTimestamp) {
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room) return;
-    
-    // Close payment QR modal if it's open
-    closeModal('modal-qr-pay');
-    
-    // Find proposal by clientTimestamp (more reliable than array index)
+    if (!room || roomId !== state.activeRoomId || room.buyerId !== state.loggedInUser?.id) return;
+    const sessionUser = state.loggedInUser;
+    if (room.escrowStatus !== 'none' || room.status === 'closed' || state.closedRooms.includes(roomId)) return;
+    const rejectKey = `${roomId}:${msgTimestamp}`;
+    if (proposalRejectingKey === rejectKey) return;
     const msgs = isFirebaseEnabled ? state.activeRoomMessages : room.messages;
     const targetMsg = msgs.find(m => m.isProposal && m.clientTimestamp === msgTimestamp);
-    if (targetMsg && targetMsg.proposal) {
-        targetMsg.proposal.rejected = true;
-    }
-    
+    if (!targetMsg?.proposal || targetMsg.proposal.rejected) return;
     const rejectMsg = { 
         sender: 'system', 
         text: '❌ ผู้ซื้อยกเลิกข้อเสนอราคานี้แล้ว กรุณาเจรจาและส่งข้อเสนอใหม่', 
@@ -3764,31 +4215,34 @@ function rejectProposal(roomId, msgTimestamp) {
         isSystem: true 
     };
     
-    if (isFirebaseEnabled && db) {
-        // Also mark rejected in Firestore - find and update the proposal message document
-        db.collection('rooms').doc(roomId).collection('messages')
-            .where('clientTimestamp', '==', msgTimestamp)
-            .get()
-            .then(snapshot => {
-                snapshot.forEach(doc => {
-                    doc.ref.update({
-                        'proposal.rejected': true
-                    });
-                });
-            })
-            .catch(err => console.error("Error updating rejected status in Firestore:", err));
-
-        db.collection('rooms').doc(roomId).collection('messages').add({ 
-            ...rejectMsg, 
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() 
-        });
-    } else {
-        room.messages.push(rejectMsg);
-        state.activeRoomMessages = room.messages;
-        // Re-render immediately so proposal card shows rejected state
-        renderActiveChatMessagesUI();
+    proposalRejectingKey = rejectKey;
+    renderActiveChatMessagesUI();
+    try {
+        if (isFirebaseEnabled) {
+            if (!db || !targetMsg.id) throw new Error('Proposal document unavailable');
+            const messages = db.collection('rooms').doc(roomId).collection('messages');
+            const batch = db.batch();
+            batch.update(messages.doc(targetMsg.id), { 'proposal.rejected': true });
+            batch.set(messages.doc(), { ...rejectMsg, serverTimestamp: firebase.firestore.FieldValue.serverTimestamp() });
+            await batch.commit();
+        }
+        if (state.loggedInUser !== sessionUser || state.activeRoomId !== roomId) return;
+        targetMsg.proposal.rejected = true;
+        if (!isFirebaseEnabled) {
+            room.messages.push(rejectMsg);
+            state.activeRoomMessages = room.messages;
+        }
+        closeModal('modal-qr-pay');
+        showToast('ปฏิเสธข้อเสนอแล้ว', 'success');
+    } catch (err) {
+        console.error('Rejecting proposal failed:', err);
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) {
+            showToast('ปฏิเสธข้อเสนอไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+        }
+    } finally {
+        if (proposalRejectingKey === rejectKey) proposalRejectingKey = null;
+        if (state.loggedInUser === sessionUser && state.activeRoomId === roomId) renderActiveChatMessagesUI();
     }
-    showToast('✅ ยกเลิกข้อเสนอเรียบร้อยแล้ว', 'success');
 }
 
 // Compress any image file to tiny width/height (max 500px) and 0.6 quality JPEG to keep it under 30KB
@@ -3808,11 +4262,12 @@ function validateImageFile(file) {
     return true;
 }
 
-function resizeBase64ImageFromFile(file, callback) {
+function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
     const reader = new FileReader();
     reader.onload = function(e) {
         const img = new Image();
         img.onload = function() {
+            try {
             const canvas = document.createElement('canvas');
             let width = img.width;
             let height = img.height;
@@ -3834,14 +4289,22 @@ function resizeBase64ImageFromFile(file, callback) {
             ctx.drawImage(img, 0, 0, width, height);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
             callback(dataUrl);
+            } catch (err) { onError(err); }
         };
+        img.onerror = onError;
         img.src = e.target.result;
     };
+    reader.onerror = onError;
     reader.readAsDataURL(file);
 }
 
 function deleteRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+
+    if (isFirebaseEnabled) {
+        showToast('ลบดีลบนคลาวด์ไม่ได้: ต้องเก็บประวัติแชทและหลักฐานข้อพิพาทไว้ตรวจสอบ', 'warning');
+        return;
+    }
 
     const room = state.rooms.find(r => r.id === roomId);
     if (room && (room.escrowStatus === 'held' || room.escrowStatus === 'suspended')) {
@@ -3849,7 +4312,7 @@ function deleteRoom(roomId) {
         return;
     }
 
-    if (confirm('คุณต้องการลบช่องแชทและดีลนี้แบบถาวรใช่หรือไม่?\n\n⚠️ คำเตือน: ประวัติการสนทนา รูปภาพ และความเคลื่อนไหว Escrow ทั้งหมดจะถูกลบออกจากฐานข้อมูลอย่างถาวรโดยไม่สามารถกู้คืนได้')) {
+    if (confirm('ลบดีลจำลองและแชทในเครื่องนี้ถาวรหรือไม่?\n\nประวัติข้อความและรูปภาพจำลองของดีลนี้จะกู้คืนไม่ได้')) {
         
         if (state.activeRoomId === roomId) {
             state.activeRoomId = null;
@@ -3876,51 +4339,12 @@ function deleteRoom(roomId) {
         state.closedRooms = state.closedRooms.filter(id => id !== roomId);
         state.deletedRooms = state.deletedRooms.filter(id => id !== roomId);
 
-        if (isFirebaseEnabled && db) {
-            showToast('⏳ กำลังลบข้อมูลแชทถาวร...', 'info');
-            
-            // 1. Delete messages subcollection
-            db.collection('rooms').doc(roomId).collection('messages').get()
-                .then(snapshot => {
-                    const batch = db.batch();
-                    snapshot.forEach(doc => {
-                        batch.delete(doc.ref);
-                    });
-                    return batch.commit();
-                })
-                .then(() => {
-                    // 2. Delete room document
-                    return db.collection('rooms').doc(roomId).delete();
-                })
-                .then(() => {
-                    // 3. Delete dispute document if any
-                    return db.collection('disputes').where('roomId', '==', roomId).get();
-                })
-                .then(snapshot => {
-                    const batch = db.batch();
-                    snapshot.forEach(doc => {
-                        batch.delete(doc.ref);
-                    });
-                    return batch.commit();
-                })
-                .then(() => {
-                    showToast('🗑 ลบข้อมูลดีลถาวรเรียบร้อยแล้ว', 'success');
-                    renderDealsSidebar();
-                    updateViews();
-                })
-                .catch(err => {
-                    console.error("Error deleting room from Firestore:", err);
-                    showToast('❌ ไม่สามารถลบข้อมูลในเซิร์ฟเวอร์ได้', 'error');
-                });
-        } else {
-            // Local fallback
-            state.rooms = state.rooms.filter(r => r.id !== roomId);
-            state.disputes = state.disputes.filter(d => d.roomId !== roomId);
-            
-            showToast('🗑 ลบข้อมูลดีลจำลองถาวรเรียบร้อยแล้ว', 'success');
-            renderDealsSidebar();
-            updateViews();
-        }
+        state.rooms = state.rooms.filter(r => r.id !== roomId);
+        state.disputes = state.disputes.filter(d => d.roomId !== roomId);
+
+        showToast('🗑 ลบข้อมูลดีลจำลองถาวรเรียบร้อยแล้ว', 'success');
+        renderDealsSidebar();
+        updateViews();
     }
 }
 
@@ -3930,6 +4354,23 @@ function updateProposalUI() {
     if (!activeRoom) return;
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
     if (!sendBtn) return;
+    if (activeRoom.escrowStatus !== 'none' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fa-solid fa-lock"></i> ดีลนี้ไม่เปิดรับข้อเสนอ';
+        return;
+    }
+    if (proposalSending || productImagePreparingKey === `${state.loggedInUser?.id}:${activeRoom.id}`) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = proposalSending ? '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...' : '<i class="fa-solid fa-spinner fa-spin"></i> กำลังเตรียมรูป...';
+        return;
+    }
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = chatMessagesLoadState === 'loading'
+            ? '<i class="fa-solid fa-spinner fa-spin"></i> กำลังโหลดข้อเสนอ…'
+            : '<i class="fa-solid fa-triangle-exclamation"></i> โหลดข้อเสนอไม่สำเร็จ ลองใหม่ในแชท';
+        return;
+    }
     
     const activeMessages = isFirebaseEnabled ? (state.activeRoomMessages || []) : (activeRoom.messages || []);
     const hasPendingProposal = activeMessages.some(m => m.isProposal && m.proposal && !m.proposal.rejected);
@@ -3942,47 +4383,11 @@ function updateProposalUI() {
         sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งข้อเสนอไปยังแชท';
     }
 }
+// This local check only catches listed phrases. Server-side moderation is
+// required before it can enforce a platform-wide chat policy.
 async function checkMessageFilter(text) {
     const regexPattern = /โอนนอก|โอนตรง|โอนบัญชีตรง|นอกระบบ|ไม่ผ่านคนกลาง|โอนให้เลย|โอนก่อน|โอนวอเลทตรง|ควย|หี|สัส|สัตว์|เหี้ย|อีดอก|กะหรี่|หน้าหี|พ่องตาย|พ่อมึงตาย|แม่มึงตาย|ควาย|สันดาน|แม่ง|เย็ด|ค\.ย|ค_ย|ห_ี|ส_ส|ตุ๊ด|แต๋ว|กระเทย|ขี้เรื้อน|ชั้นต่ำ|ต่ำตม|เจ๊ก|ลาว/i;
-    
-    if (regexPattern.test(text.replace(/\s+/g, ''))) {
-        return false;
-    }
-    
-    try {
-        const response = await fetch('https://api.opentyphoon.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${TYPHOON_API_KEY}`
-            },
-            body: JSON.stringify({
-                model: 'typhoon-v2.5-30b-a3b-instruct',
-                messages: [
-                    {
-                        role: 'system',
-                        content: 'คุณคือระบบ AI ตรวจสอบข้อความแชท ให้ตอบกลับแค่คำว่า "CLEAN" หากข้อความนั้นปลอดภัย หรือ "REJECT" หากข้อความนั้นมีลักษณะ: 1. พยายามหลอกลวงหรือชวนซื้อขายนอกระบบ (เช่น ขอโอนตรง ไม่ผ่านเว็บ ขอเบอร์เพื่อโอน) 2. หยาบคายรุนแรง 3. เหยียดเพศ ชนชั้น หรือเชื้อชาติ ห้ามอธิบายเหตุผล ให้ตอบแค่ CLEAN หรือ REJECT เท่านั้น'
-                    },
-                    {
-                        role: 'user',
-                        content: text
-                    }
-                ],
-                temperature: 0.1,
-                max_tokens: 5
-            })
-        });
-        
-        if (response.ok) {
-            const data = await response.json();
-            const result = data.choices[0].message.content.trim().toUpperCase();
-            return result.includes('CLEAN');
-        }
-    } catch (err) {
-        console.error('Typhoon API Error:', err);
-        return true; 
-    }
-    return true;
+    return !regexPattern.test(String(text || '').replace(/\s+/g, ''));
 }
 
 // Spec 1.3.1.2.3: 5 warnings locks THIS chat room for 15 minutes (roomId is

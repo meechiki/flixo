@@ -501,6 +501,8 @@ body.dark-mode .app-header { background: rgba(15, 23, 42, 0.75); }
 .search-input-wrapper input:focus { outline: none; }
 .search-input-wrapper .btn-primary { padding: 12px 24px; border-radius: 100px; }
 .search-icon { color: var(--text-muted); }
+.search-user-status { min-height: 1.4em; margin: 8px 4px 0; color: var(--text-muted); font-size: 13px; }
+.search-user-status[data-error="true"] { color: var(--danger, #b42318); }
 
 /* Quick Fill Chips */
 .quick-fill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -557,6 +559,10 @@ body.dark-mode .app-header { background: rgba(15, 23, 42, 0.75); }
     box-shadow: var(--shadow-sm);
 }
 .role-btn:hover { border-color: var(--primary); box-shadow: 0 8px 24px var(--primary-bg); transform: translateY(-4px); }
+.role-btn:disabled { cursor: progress; opacity: .6; transform: none; box-shadow: none; }
+.chat-input-area button:disabled { cursor: not-allowed; opacity: .55; }
+.chat-compose-status { margin: 0; color: var(--danger); font-size: 12px; line-height: 1.4; }
+.chat-compose-status:empty { display: none; }
 .btn-role-icon { font-size: 28px; color: var(--primary); }
 .btn-role-text strong { display: block; font-size: 16px; font-weight: 700; margin-bottom: 4px; color: var(--text-main); }
 .btn-role-text span { color: var(--text-muted); font-size: 13px; }
@@ -667,6 +673,9 @@ body:not(.dark-mode) .btn-show-archived:hover {
 .deal-menu-item.deal-menu-close { color: var(--success); }
 .deal-menu-item.deal-menu-close i { color: var(--success); }
 .deal-menu-item.deal-menu-disabled { opacity: 0.4; cursor: not-allowed; }
+.deal-menu-item.deal-menu-disabled:hover { background: transparent; }
+.deal-menu-item.deal-menu-close.deal-menu-disabled,
+.deal-menu-item.deal-menu-close.deal-menu-disabled i { color: var(--text-muted); }
 .deal-menu-sep { height: 1px; background: var(--border); margin: 6px 0; }
 
 /* Chat Container Blocks */

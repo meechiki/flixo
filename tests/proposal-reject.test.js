@@ -1,0 +1,82 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('let proposalRejectingKey = null;'), app.indexOf('// Compress any image file'));
+
+function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
+    const proposal = { id: 'proposal-1', isProposal: true, clientTimestamp: 123, proposal: { name: 'สินค้า', rejected: false } };
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', messages: [proposal] };
+    const state = { loggedInUser: { id: role }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [proposal], closedRooms: [] };
+    const calls = { update: 0, set: 0, commit: 0, renders: 0, close: 0 };
+    const notices = [];
+    let release;
+    const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true,
+        db: {
+            collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
+            batch() { return {
+                update() { calls.update++; }, set() { calls.set++; },
+                async commit() { calls.commit++; if (gate) await gate; if (fail) throw Error('offline'); }
+            }; }
+        },
+        firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
+        renderActiveChatMessagesUI: () => { calls.renders++; },
+        closeModal() { calls.close++; }, showToast: (...args) => notices.push(args), getFormattedTime: () => 'now', console: { error() {} }, Date
+    });
+    vm.runInContext(code, context);
+    return { context, state, room, proposal, calls, notices, release };
+}
+
+test('buyer rejection writes proposal state and notice in one batch', async () => {
+    const env = setup({ deferred: true });
+    const rejecting = vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.calls.commit, 1);
+    assert.equal(env.proposal.proposal.rejected, false);
+    env.release();
+    await rejecting;
+    assert.equal(env.calls.update, 1);
+    assert.equal(env.calls.set, 1);
+    assert.equal(env.proposal.proposal.rejected, true);
+    assert.match(env.notices.at(-1)[0], /ปฏิเสธข้อเสนอแล้ว/);
+});
+
+test('write failure preserves proposal for buyer retry', async () => {
+    const env = setup({ fail: true });
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.proposal.proposal.rejected, false);
+    assert.match(env.notices.at(-1)[0], /ลองอีกครั้ง/);
+});
+
+test('seller cannot reject a buyer offer', async () => {
+    const env = setup({ role: 'seller' });
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.calls.commit, 0);
+});
+
+test('closed deal cannot reject an offer', async () => {
+    const env = setup();
+    env.room.status = 'closed';
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.calls.commit, 0);
+});
+
+for (const change of ['room', 'account']) {
+    test(`${change} switch while rejection is pending does not update the new view`, async () => {
+        const env = setup({ deferred: true });
+        const rejecting = vm.runInContext('rejectProposal("room-1", 123)', env.context);
+        if (change === 'room') env.state.activeRoomId = 'room-2';
+        else env.state.loggedInUser = { id: 'other' };
+        env.release();
+        await rejecting;
+        assert.equal(env.calls.commit, 1);
+        assert.equal(env.proposal.proposal.rejected, false);
+        assert.equal(env.calls.close, 0);
+        assert.equal(env.notices.length, 0);
+        assert.equal(vm.runInContext('proposalRejectingKey', env.context), null);
+    });
+}
