@@ -41,6 +41,18 @@ test('proposal apostrophe cannot escape its detail button handler', () => {
     assert.doesNotMatch(html, /Bob's item/);
 });
 
+test('seller sees a rejected proposal and the next step while the deal remains open', () => {
+    const html = setup('seller', { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', price: 50, category: 'other', rejected: true } });
+    assert.match(html, /ผู้ซื้อปฏิเสธข้อเสนอนี้แล้ว ส่งข้อเสนอใหม่ได้/);
+    assert.doesNotMatch(html, /ใบเสนอราคาของคุณส่งออกไปแล้ว/);
+});
+
+test('buyer sees the rejected proposal without a payment action', () => {
+    const html = setup('buyer', { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', price: 50, category: 'other', rejected: true } });
+    assert.match(html, /ยกเลิกข้อเสนอนี้แล้ว/);
+    assert.doesNotMatch(html, /onclick="openPaymentQR/);
+});
+
 test('loading and failed chat states explain what happened and offer retry', () => {
     assert.match(setup('buyer', { text: 'old private message' }, 'loading'), /กำลังโหลดข้อความ/);
     const failed = setup('seller', { text: 'old private message' }, 'error');

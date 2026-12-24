@@ -2508,7 +2508,11 @@ function renderActiveChatMessagesUI() {
                     `;
                 }
             } else {
-                btnActionHtml = `
+                btnActionHtml = prop.rejected ? `
+                    <div class="alert-box alert-warning text-center" role="status">
+                        <i class="fa-solid fa-ban"></i> ผู้ซื้อปฏิเสธข้อเสนอนี้แล้ว${activeRoom.escrowStatus === 'none' ? ' ส่งข้อเสนอใหม่ได้' : ''}
+                    </div>
+                ` : `
                     <div class="alert-box alert-info text-center">
                         <i class="fa-solid fa-store"></i> ใบเสนอราคาของคุณส่งออกไปแล้ว
                     </div>
