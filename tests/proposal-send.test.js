@@ -8,7 +8,8 @@ const code = app.slice(app.indexOf('let proposalSending = false;'), app.indexOf(
 
 function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     const room = { id: 'room-1', sellerId: 'seller', buyerId: 'buyer', escrowStatus: 'none', escrowAmount: 0 };
-    const state = { loggedInUser: { id: role, kycStatus: 'verified' }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [], closedRooms: [] };
+    const state = { loggedInUser: { id: role, kycStatus: 'verified' }, sessionAuthUid: 'auth-1', activeRoomId: room.id, rooms: [room], activeRoomMessages: [], closedRooms: [] };
+    const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const fields = new Map();
     const el = id => {
         if (!fields.has(id)) fields.set(id, { value: ({ 'prop-name': 'สินค้า', 'prop-price': '500', 'prop-type': 'physical', 'prop-category': 'other', 'prop-desc': 'รายละเอียด' })[id] || '', style: {} });
@@ -20,7 +21,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, chatMessagesLoadState: 'ready', productImagePreparingKey: null, db: {
+        state, auth, isFirebaseEnabled: true, chatMessagesLoadState: 'ready', productImagePreparingKey: null, db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
                 update() { calls.update++; }, set() { calls.set++; },
@@ -34,8 +35,17 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     });
     vm.runInContext(code, context);
     vm.runInContext(app.slice(app.indexOf('function updateProposalUI()'), app.indexOf('async function checkMessageFilter')), context);
-    return { context, state, room, button, notices, calls, el, release };
+    return { context, state, auth, room, button, notices, calls, el, release };
 }
+
+test('seller cannot submit a proposal from a replaced Firebase session', async () => {
+    const env = setup();
+    env.auth.currentUser.uid = 'auth-2';
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.equal(env.el('prop-name').value, 'สินค้า');
+    assert.match(env.notices[0][0], /เข้าสู่ระบบ/);
+});
 
 test('seller proposal commits room amount and both messages atomically before clearing form', async () => {
     const env = setup({ deferred: true });

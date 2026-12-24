@@ -2836,6 +2836,10 @@ async function sendProductProposal() {
         showToast('❌ เฉพาะผู้ขายเท่านั้นที่สามารถสร้างใบเสนอราคาได้', 'error');
         return;
     }
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อเสนอ', 'error');
+        return;
+    }
     if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
         showToast('รอโหลดประวัติข้อเสนอให้สำเร็จก่อนส่งรายการ', 'warning');
         return;
@@ -3359,6 +3363,10 @@ async function submitDispute() {
             showToast('เฉพาะคู่ค้าในดีลนี้เท่านั้นที่เปิดข้อพิพาทได้', 'error');
             return;
         }
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อพิพาท', 'error');
+            return;
+        }
         if (activeRoom.escrowStatus !== 'held' || activeRoom.hasDispute) {
             showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
             return;
@@ -3403,6 +3411,10 @@ async function submitDispute() {
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
         const aiAnalysis = await runAiDisputeClassification(messagesPool, reason, activeRoom.escrowAmount, category);
         if (state.loggedInUser?.id !== reporterId || state.activeRoomId !== activeRoom.id) return;
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อพิพาท', 'error');
+            return;
+        }
         if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) return;
         const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
         if (!currentRoom || currentRoom.escrowStatus !== 'held' || currentRoom.hasDispute) return;

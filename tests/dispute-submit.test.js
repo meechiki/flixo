@@ -6,19 +6,23 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('let disputeSubmitting = false;'), app.indexOf('function getCategoryLabel('));
 
-function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
+function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferred = false } = {}) {
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'held', escrowAmount: 500, messages: [] };
-    const state = { loggedInUser: { id: role }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
+    const state = { loggedInUser: { id: role }, sessionAuthUid: 'auth-1', activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
+    const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const values = { 'dispute-category': 'scam', 'dispute-reason': 'ไม่ได้รับสินค้า', 'dispute-contact-channel': 'phone', 'dispute-contact-detail': '0812345678' };
     const fields = new Map();
     const el = id => { if (!fields.has(id)) fields.set(id, { value: values[id] || '', style: { display: 'block' } }); return fields.get(id); };
     const button = { innerHTML: 'ส่งเรื่อง', disabled: false };
     const calls = { set: 0, update: 0, commit: 0, close: 0 };
     const alerts = [];
+    const notices = [];
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
+    let releaseAnalysis;
+    const analysisGate = analysisDeferred ? new Promise(resolve => { releaseAnalysis = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, disputeEvidenceBase64: 'photo', disputeEvidenceKey: `${role}:room-1`, disputeFormRoomId: 'room-1',
+        state, auth, isFirebaseEnabled: true, disputeEvidenceBase64: 'photo', disputeEvidenceKey: `${role}:room-1`, disputeFormRoomId: 'room-1',
         document: { getElementById: el, querySelector: () => button },
         db: {
             collection() { return { doc() { return { id: 'ticket-1', collection() { return { doc() { return {}; } }; } }; } }; },
@@ -28,13 +32,35 @@ function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
             }; }
         },
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
-        runAiDisputeClassification: async () => ({ priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }),
+        runAiDisputeClassification: async () => { if (analysisGate) await analysisGate; return { priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }; },
         getCategoryLabel: () => 'ข้อพิพาท', getFormattedTime: () => 'now',
-        showToast() {}, closeModal() { calls.close++; }, clearDisputeEvidence() { context.disputeEvidenceBase64 = null; }, alert: message => alerts.push(message),
+        showToast: (...args) => notices.push(args), closeModal() { calls.close++; }, clearDisputeEvidence() { context.disputeEvidenceBase64 = null; }, alert: message => alerts.push(message),
         console: { error() {} }, Date
     });
     vm.runInContext(code, context);
-    return { context, state, room, button, calls, alerts, el, release };
+    return { context, state, auth, room, button, calls, alerts, notices, el, release, releaseAnalysis };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: replaced Firebase session cannot submit dispute evidence`, async () => {
+        const env = setup({ role });
+        env.auth.currentUser.uid = 'auth-2';
+        await vm.runInContext('submitDispute()', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.context.disputeEvidenceBase64, 'photo');
+        assert.equal(env.button.disabled, false);
+        assert.match(env.notices[0][0], /เข้าสู่ระบบ/);
+    });
+    test(`${role}: Auth change during dispute preparation cancels the write`, async () => {
+        const env = setup({ role, analysisDeferred: true });
+        const sending = vm.runInContext('submitDispute()', env.context);
+        env.auth.currentUser.uid = 'auth-2';
+        env.releaseAnalysis();
+        await sending;
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.context.disputeEvidenceBase64, 'photo');
+        assert.equal(env.button.disabled, false);
+    });
 }
 
 test('buyer dispute saves ticket, room status and notice atomically', async () => {
