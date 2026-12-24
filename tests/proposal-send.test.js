@@ -20,7 +20,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, productImagePreparingKey: null, db: {
+        state, isFirebaseEnabled: true, chatMessagesLoadState: 'ready', productImagePreparingKey: null, db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
                 update() { calls.update++; }, set() { calls.set++; },
@@ -131,6 +131,23 @@ test('offer cannot send while its product photo is being prepared', async () => 
     assert.equal(env.calls.commit, 0);
     assert.match(env.notices.at(-1)[0], /กำลังเตรียมรูป/);
 });
+
+for (const historyState of ['loading', 'error']) {
+    test(`seller cannot send an offer while message history is ${historyState}`, async () => {
+        const env = setup();
+        env.context.chatMessagesLoadState = historyState;
+        vm.runInContext('updateProposalUI()', env.context);
+        assert.equal(env.button.disabled, true);
+        assert.match(env.button.innerHTML, historyState === 'loading' ? /กำลังโหลด/ : /ลองใหม่/);
+        await vm.runInContext('sendProductProposal()', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.el('prop-name').value, 'สินค้า');
+        assert.match(env.notices.at(-1)[0], /รอโหลดประวัติข้อเสนอ/);
+        env.context.chatMessagesLoadState = 'ready';
+        vm.runInContext('updateProposalUI()', env.context);
+        assert.equal(env.button.disabled, false);
+    });
+}
 
 for (const [label, change] of [
     ['funds held', room => { room.escrowStatus = 'held'; }],

@@ -2434,10 +2434,12 @@ function renderActiveChatMessagesUI() {
     const chatMessages = document.getElementById('active-chat-messages');
     if (chatMessagesLoadState === 'loading') {
         chatMessages.innerHTML = '<div class="empty-state" role="status">กำลังโหลดข้อความ…</div>';
+        if (typeof updateProposalUI === 'function') updateProposalUI();
         return;
     }
     if (chatMessagesLoadState === 'error') {
         chatMessages.innerHTML = '<div class="empty-state" role="alert">โหลดข้อความไม่สำเร็จ <button type="button" class="btn-secondary btn-sm" onclick="retryActiveChatMessages()">ลองใหม่</button></div>';
+        if (typeof updateProposalUI === 'function') updateProposalUI();
         return;
     }
     
@@ -2828,6 +2830,10 @@ async function sendProductProposal() {
     const isSeller = activeRoom.sellerId === state.loggedInUser.id;
     if (!isSeller) {
         showToast('❌ เฉพาะผู้ขายเท่านั้นที่สามารถสร้างใบเสนอราคาได้', 'error');
+        return;
+    }
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติข้อเสนอให้สำเร็จก่อนส่งรายการ', 'warning');
         return;
     }
     if (activeRoom.escrowStatus !== 'none' || activeRoom.status === 'closed' || state.closedRooms.includes(activeRoom.id)) {
@@ -4340,6 +4346,13 @@ function updateProposalUI() {
     if (proposalSending || productImagePreparingKey === `${state.loggedInUser?.id}:${activeRoom.id}`) {
         sendBtn.disabled = true;
         sendBtn.innerHTML = proposalSending ? '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง...' : '<i class="fa-solid fa-spinner fa-spin"></i> กำลังเตรียมรูป...';
+        return;
+    }
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = chatMessagesLoadState === 'loading'
+            ? '<i class="fa-solid fa-spinner fa-spin"></i> กำลังโหลดข้อเสนอ…'
+            : '<i class="fa-solid fa-triangle-exclamation"></i> โหลดข้อเสนอไม่สำเร็จ ลองใหม่ในแชท';
         return;
     }
     
