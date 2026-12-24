@@ -2064,6 +2064,10 @@ async function sendNotifBell() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     const sessionUser = state.loggedInUser;
     if (!activeRoom || !sessionUser || ![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) return;
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
+        return;
+    }
     const roomId = activeRoom.id;
     const sendKey = `${sessionUser.id}:${roomId}`;
     const quotaKey = sendKey;
@@ -2629,6 +2633,10 @@ async function sendDealMessage() {
     const pendingImage = window.pendingChatImageBase64 || null;
     
     if (!activeRoom || (!text && !pendingImage) || !sessionUser) return;
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
+        return;
+    }
     if (![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) {
         showToast('บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้', 'error');
         return;
@@ -2669,10 +2677,17 @@ async function sendDealMessage() {
     
     try {
         if (text && !(await checkMessageFilter(text))) {
-            if (state.loggedInUser?.id === userId && state.activeRoomId === activeRoom.id) handleChatWarning(activeRoom.id);
+            if (state.loggedInUser === sessionUser && state.activeRoomId === activeRoom.id &&
+                (!isFirebaseEnabled || (auth?.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.uid === state.sessionAuthUid))) {
+                handleChatWarning(activeRoom.id);
+            }
             return;
         }
         if (state.loggedInUser !== sessionUser || state.activeRoomId !== activeRoom.id) return;
+        if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+            showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
+            return;
+        }
         const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
         if (!currentRoom || ![currentRoom.buyerId, currentRoom.sellerId].includes(userId)) {
             showToast('บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้', 'error');

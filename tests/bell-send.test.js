@@ -10,15 +10,16 @@ function setup({ role = 'buyer', fail = false, deferred = false, firebase = true
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', status: 'open', escrowStatus: 'none' };
     const state = {
         loggedInUser: { id: role, name: role }, activeRoomId: room.id,
-        rooms: [room], closedRooms: [], notifTimestamps: {}, activeRoomMessages: []
+        rooms: [room], closedRooms: [], notifTimestamps: {}, activeRoomMessages: [], sessionAuthUid: 'auth-1'
     };
+    const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const calls = { writes: 0, sounds: 0, views: 0, composer: 0 };
     const notices = [];
     const button = { disabled: false, title: '', classList: { add() {}, remove() {} } };
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: firebase,
+        state, auth, isFirebaseEnabled: firebase,
         db: { collection() { return { doc() { return { collection() { return {
             async add() { calls.writes++; if (gate) await gate; if (fail) throw Error('offline'); }
         }; } }; } }; } },
@@ -35,7 +36,18 @@ function setup({ role = 'buyer', fail = false, deferred = false, firebase = true
         setTimeout() {}, console: { error() {} }, Date
     });
     vm.runInContext(code, context);
-    return { context, state, room, button, calls, notices, release };
+    return { context, state, auth, room, button, calls, notices, release };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: changed Firebase UID cannot send a chat bell`, async () => {
+        const env = setup({ role });
+        env.auth.currentUser.uid = 'auth-2';
+        await vm.runInContext('sendNotifBell()', env.context);
+        assert.equal(env.calls.writes, 0);
+        assert.equal(env.button.disabled, false);
+        assert.match(env.notices[0][0], /เข้าสู่ระบบ/);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {

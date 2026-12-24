@@ -18,9 +18,10 @@ function setup({ role, fail = false, deferred = false, filterDeferred = false })
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     let releaseFilter;
     const filterGate = filterDeferred ? new Promise(resolve => { releaseFilter = resolve; }) : null;
-    const state = { rooms: [room], activeRoomId: room.id, closedRooms: [], loggedInUser: { id: role } };
+    const state = { rooms: [room], activeRoomId: room.id, closedRooms: [], loggedInUser: { id: role }, sessionAuthUid: 'auth-1' };
+    const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, chatImagePreparingKey: null, window: { pendingChatImageBase64: 'image-data' },
+        state, auth, isFirebaseEnabled: true, chatImagePreparingKey: null, window: { pendingChatImageBase64: 'image-data' },
         document: { getElementById: id => ({ 'active-chat-input': input, 'chat-compose-status': status, 'btn-chat-img-upload': image })[id], querySelector: () => send },
         localStorage: { getItem: () => null },
         db: { collection() { return { doc() { return { collection() { return { async add() { writes++; if (gate) await gate; if (fail) throw Error('offline'); } }; } }; } }; } },
@@ -31,7 +32,28 @@ function setup({ role, fail = false, deferred = false, filterDeferred = false })
         getFormattedTime: () => 'now', showToast: (...args) => notices.push(args), console: { error() {} }, Date
     });
     vm.runInContext(code, context);
-    return { context, state, input, send, image, status, room, notices, writes: () => writes, release, releaseFilter };
+    return { context, state, auth, input, send, image, status, room, notices, writes: () => writes, release, releaseFilter };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: changed Firebase UID cannot send with the previous profile`, async () => {
+        const env = setup({ role });
+        env.auth.currentUser.uid = 'auth-2';
+        await vm.runInContext('sendDealMessage()', env.context);
+        assert.equal(env.writes(), 0);
+        assert.equal(env.input.value, 'hello');
+        assert.match(env.notices[0][0], /เข้าสู่ระบบ/);
+    });
+
+    test(`${role}: UID change during filtering cancels the message`, async () => {
+        const env = setup({ role, filterDeferred: true });
+        const sending = vm.runInContext('sendDealMessage()', env.context);
+        env.auth.currentUser.uid = 'auth-2';
+        env.releaseFilter();
+        await sending;
+        assert.equal(env.writes(), 0);
+        assert.equal(env.input.value, 'hello');
+    });
 }
 
 for (const role of ['buyer', 'seller']) {
