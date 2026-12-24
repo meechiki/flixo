@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function applyChatComposerState('), app.indexOf('function renderDealChatWindow()'));
 
-function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', preparing = false, bellPending = false, sendingRoom = null }) {
+function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', preparing = false, bellPending = false, sendingRoom = null, historyState = 'ready' }) {
     const elements = new Map();
     const el = id => {
         if (!elements.has(id)) elements.set(id, { disabled: false, placeholder: '', value: 'draft', textContent: '' });
@@ -18,7 +18,7 @@ function setup({ role, bannedUntil = 0, closed = false, escrowStatus = 'none', p
     const context = vm.createContext({
         document: { getElementById: el, querySelector: () => send },
         localStorage: { getItem: candidate => candidate === key ? String(bannedUntil) : null },
-        Date: { now: () => 1000 }, state: { closedRooms: closed ? [room.id] : [] }, chatImagePreparingKey: preparing ? `${role}:${room.id}` : null,
+        Date: { now: () => 1000 }, state: { closedRooms: closed ? [room.id] : [] }, isFirebaseEnabled: true, chatMessagesLoadState: historyState, chatImagePreparingKey: preparing ? `${role}:${room.id}` : null,
         bellSendingKey: bellPending ? `${role}:${room.id}` : null,
         chatMessageSending: !!sendingRoom,
         chatMessageSendingKey: sendingRoom ? `${role}:${sendingRoom}` : null
@@ -109,3 +109,19 @@ test('buyer and seller still have available chat controls in an open deal', () =
         assert.equal(send.disabled, false);
     }
 });
+
+for (const role of ['buyer', 'seller']) {
+    for (const historyState of ['loading', 'error']) {
+        test(`${role}: ${historyState} chat history disables sending without erasing draft`, () => {
+            const { el, send, context, room } = setup({ role, historyState });
+            for (const id of ['active-chat-input', 'btn-bell-notify', 'btn-chat-img-upload', 'chat-img-file-input']) assert.equal(el(id).disabled, true);
+            assert.equal(send.disabled, true);
+            assert.equal(el('active-chat-input').value, 'draft');
+            assert.match(el('chat-compose-status').textContent, historyState === 'loading' ? /กำลังโหลด/ : /ลองใหม่/);
+            context.chatMessagesLoadState = 'ready';
+            vm.runInContext(`applyChatComposerState(${JSON.stringify(room)}, '${role}')`, context);
+            assert.equal(send.disabled, false);
+            assert.equal(el('active-chat-input').value, 'draft');
+        });
+    }
+}

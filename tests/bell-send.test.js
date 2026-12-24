@@ -19,7 +19,7 @@ function setup({ role = 'buyer', fail = false, deferred = false, firebase = true
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, auth, isFirebaseEnabled: firebase,
+        state, auth, isFirebaseEnabled: firebase, chatMessagesLoadState: 'ready',
         db: { collection() { return { doc() { return { collection() { return {
             async add() { calls.writes++; if (gate) await gate; if (fail) throw Error('offline'); }
         }; } }; } }; } },
@@ -37,6 +37,16 @@ function setup({ role = 'buyer', fail = false, deferred = false, firebase = true
     });
     vm.runInContext(code, context);
     return { context, state, auth, room, button, calls, notices, release };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: direct bell during chat history failure makes no write`, async () => {
+        const env = setup({ role });
+        env.context.chatMessagesLoadState = 'error';
+        await vm.runInContext('sendNotifBell()', env.context);
+        assert.equal(env.calls.writes, 0);
+        assert.match(env.notices[0][0], /ประวัติแชท/);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {

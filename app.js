@@ -2064,6 +2064,10 @@ async function sendNotifBell() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     const sessionUser = state.loggedInUser;
     if (!activeRoom || !sessionUser || ![activeRoom.buyerId, activeRoom.sellerId].includes(sessionUser.id)) return;
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อความ', 'warning');
+        return;
+    }
     if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
         showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
         return;
@@ -2173,17 +2177,18 @@ function applyChatComposerState(room, userId) {
     const isBanned = Date.now() < bannedUntil;
     const isCompleted = room.escrowStatus === 'released' || room.status === 'closed' || state.closedRooms.includes(room.id);
     const isParticipant = room.buyerId === userId || room.sellerId === userId;
-    const disabled = !isParticipant || isBanned || isCompleted;
+    const historyUnavailable = isFirebaseEnabled && chatMessagesLoadState !== 'ready';
+    const disabled = !isParticipant || isBanned || isCompleted || historyUnavailable;
     const preparingImage = chatImagePreparingKey === `${userId}:${room.id}`;
     const sendingHere = chatMessageSendingKey === `${userId}:${room.id}`;
     const sendingElsewhere = chatMessageSending && !sendingHere;
     const chatInput = document.getElementById('active-chat-input');
     const status = document.getElementById('chat-compose-status');
-    const reason = !isParticipant ? 'บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้' : isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : '';
+    const reason = !isParticipant ? 'บัญชีนี้ไม่มีสิทธิ์ส่งข้อความในดีลนี้' : isCompleted ? 'ดีลนี้เสร็จสมบูรณ์แล้ว ส่งข้อความเพิ่มไม่ได้' : isBanned ? 'ห้องแชทนี้ถูกระงับชั่วคราว' : historyUnavailable ? (chatMessagesLoadState === 'loading' ? 'กำลังโหลดประวัติแชท กรุณารอสักครู่' : 'โหลดประวัติแชทไม่สำเร็จ กดลองใหม่ในพื้นที่ข้อความ') : '';
     if (chatInput) {
         chatInput.disabled = disabled || sendingHere;
         chatInput.placeholder = reason || 'พิมพ์ข้อความเจรจา...';
-        if (disabled) chatInput.value = '';
+        if (!isParticipant || isBanned || isCompleted) chatInput.value = '';
     }
     const sendButton = document.querySelector('.chat-input-area button.btn-primary');
     if (sendButton) sendButton.disabled = disabled || preparingImage || chatMessageSending;
@@ -2422,6 +2427,8 @@ function renderActiveChatMessagesUI() {
         renderDealChatWindow();
         return;
     }
+    // Message snapshots also resolve the loading/error gate for the composer.
+    applyChatComposerState(activeRoom, state.loggedInUser.id);
     
     const isBuyer = activeRoom.buyerId === state.loggedInUser.id;
     const chatMessages = document.getElementById('active-chat-messages');
@@ -2633,6 +2640,10 @@ async function sendDealMessage() {
     const pendingImage = window.pendingChatImageBase64 || null;
     
     if (!activeRoom || (!text && !pendingImage) || !sessionUser) return;
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อความ', 'warning');
+        return;
+    }
     if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
         showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
         return;
@@ -2684,6 +2695,10 @@ async function sendDealMessage() {
             return;
         }
         if (state.loggedInUser !== sessionUser || state.activeRoomId !== activeRoom.id) return;
+        if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+            showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อความ', 'warning');
+            return;
+        }
         if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
             showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อความ', 'error');
             return;

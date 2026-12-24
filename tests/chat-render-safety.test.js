@@ -12,7 +12,7 @@ function setup(role, message, loadState = 'ready') {
     const state = { loggedInUser: { id: role }, activeRoomId: 'room-1', rooms: [{ id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none' }], activeRoomMessages: [message] };
     const context = vm.createContext({
         state, document: { getElementById: () => output }, MOCK_PHOTOS: { product: {} },
-        isFirebaseEnabled: true, proposalRejectingKey: null, chatMessagesLoadState: loadState, updateProposalUI() {}, Number, encodeURIComponent, JSON
+        isFirebaseEnabled: true, proposalRejectingKey: null, chatMessagesLoadState: loadState, updateProposalUI() {}, applyChatComposerState() {}, Number, encodeURIComponent, JSON
     });
     vm.runInContext(helpers + render, context);
     vm.runInContext('renderActiveChatMessagesUI()', context);

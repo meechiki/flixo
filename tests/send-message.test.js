@@ -21,7 +21,7 @@ function setup({ role, fail = false, deferred = false, filterDeferred = false })
     const state = { rooms: [room], activeRoomId: room.id, closedRooms: [], loggedInUser: { id: role }, sessionAuthUid: 'auth-1' };
     const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const context = vm.createContext({
-        state, auth, isFirebaseEnabled: true, chatImagePreparingKey: null, window: { pendingChatImageBase64: 'image-data' },
+        state, auth, isFirebaseEnabled: true, chatMessagesLoadState: 'ready', chatImagePreparingKey: null, window: { pendingChatImageBase64: 'image-data' },
         document: { getElementById: id => ({ 'active-chat-input': input, 'chat-compose-status': status, 'btn-chat-img-upload': image })[id], querySelector: () => send },
         localStorage: { getItem: () => null },
         db: { collection() { return { doc() { return { collection() { return { async add() { writes++; if (gate) await gate; if (fail) throw Error('offline'); } }; } }; } }; } },
@@ -33,6 +33,26 @@ function setup({ role, fail = false, deferred = false, filterDeferred = false })
     });
     vm.runInContext(code, context);
     return { context, state, auth, input, send, image, status, room, notices, writes: () => writes, release, releaseFilter };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: direct send during chat history failure keeps draft and makes no write`, async () => {
+        const env = setup({ role });
+        env.context.chatMessagesLoadState = 'error';
+        await vm.runInContext('sendDealMessage()', env.context);
+        assert.equal(env.writes(), 0);
+        assert.equal(env.input.value, 'hello');
+        assert.match(env.notices[0][0], /ประวัติแชท/);
+    });
+    test(`${role}: history failure during filtering cancels the pending message`, async () => {
+        const env = setup({ role, filterDeferred: true });
+        const sending = vm.runInContext('sendDealMessage()', env.context);
+        env.context.chatMessagesLoadState = 'error';
+        env.releaseFilter();
+        await sending;
+        assert.equal(env.writes(), 0);
+        assert.equal(env.input.value, 'hello');
+    });
 }
 
 for (const role of ['buyer', 'seller']) {
