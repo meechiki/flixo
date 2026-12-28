@@ -1916,6 +1916,10 @@ function openDealMenu(e, roomId) {
 
 function closeDeal(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+    if (isFirebaseEnabled) {
+        showToast('ยังปิดดีลบนคลาวด์ไม่ได้ สถานะดีลต้องยืนยันโดยเซิร์ฟเวอร์', 'error');
+        return;
+    }
     const room = state.rooms.find(r => r.id === roomId);
     if (!room || room.escrowStatus !== 'released') {
         showToast('ปิดได้เฉพาะดีลที่มีสถานะจบแล้ว', 'error');
@@ -1941,15 +1945,10 @@ function closeDeal(roomId) {
         timestamp: Date.now(),
         type: 'system_close'
     };
-    if (isFirebaseEnabled && db) {
-        db.collection('rooms').doc(roomId).collection('messages').add(closeMsg);
-        db.collection('rooms').doc(roomId).update({ status: 'closed' });
-    } else {
-        state.activeRoomMessages.push(closeMsg);
-    }
+    state.activeRoomMessages.push(closeMsg);
     renderDealsSidebar();
     updateViews();
-    showToast('✅ ปิดดีลเรียบร้อยแล้ว ประวัติแชทยังคงอยู่', 'success');
+    showToast('ปิดดีลจำลองแล้ว ประวัติแชทยังคงอยู่ในเครื่องนี้', 'success');
 }
 
 function getNickname(roomId) {
