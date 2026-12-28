@@ -910,6 +910,29 @@ function goBackToPhone() {
     document.getElementById('login-step-phone').classList.add('active');
 }
 
+function claimActiveSession(user) {
+    const sessionId = generateSessionId();
+    state.mySessionId = sessionId;
+    const isCurrentSession = () => state.loggedInUser === user && state.mySessionId === sessionId;
+    const failSession = () => {
+        if (!isCurrentSession()) return;
+        try { localStorage.removeItem('flixo_saved_session'); } catch (_) {}
+        if (typeof auth !== 'undefined' && auth) auth.signOut();
+        resetSessionState();
+        showToast('ยืนยันการเข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่', 'error');
+    };
+    db.collection('users').doc(user.id).update({ activeSessionId: sessionId })
+        .then(() => {
+            if (!isCurrentSession()) return;
+            activeUnsubscribers.session = db.collection('users').doc(user.id).onSnapshot(docSnap => {
+                if (!isCurrentSession()) return;
+                const data = docSnap.data();
+                if (data && data.activeSessionId && data.activeSessionId !== sessionId) forceLogoutOtherSession();
+            }, failSession);
+        })
+        .catch(failSession);
+}
+
 function enterMainApp(user, authUid = null) {
     state.loggedInUser = user;
     state.sessionAuthUid = authUid;
@@ -961,17 +984,7 @@ function enterMainApp(user, authUid = null) {
     // would see the previous session's id on the first snapshot and
     // immediately kick this brand-new login out.
     if (isFirebaseEnabled && db) {
-        state.mySessionId = generateSessionId();
-        db.collection('users').doc(user.id).update({ activeSessionId: state.mySessionId })
-            .catch(() => {})
-            .then(() => {
-                activeUnsubscribers.session = db.collection('users').doc(user.id).onSnapshot(docSnap => {
-                    const data = docSnap.data();
-                    if (data && data.activeSessionId && state.mySessionId && data.activeSessionId !== state.mySessionId) {
-                        forceLogoutOtherSession();
-                    }
-                });
-            });
+        claimActiveSession(user);
     }
 
     updateViews();
