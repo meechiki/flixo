@@ -4,8 +4,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const kyc = fs.readFileSync('kyc.js', 'utf8');
+const app = fs.readFileSync('app.js', 'utf8');
 const code = kyc.slice(kyc.indexOf('async function refreshKycStatus()'), kyc.indexOf('function applyRealKycStatus()'));
 const reviewCode = kyc.slice(kyc.indexOf('async function openKycReview('), kyc.indexOf('async function adminResolveKyc('));
+const clearReviewCode = kyc.slice(kyc.indexOf('function clearKycEvidence()'), kyc.indexOf('async function adminResolveKyc('));
+const modalCode = app.slice(app.lastIndexOf('function closeModal('), app.indexOf('/* ================= PDPA & TERMS WIZARD LOGIC'));
 const queueCode = kyc.slice(kyc.indexOf('async function refreshKycQueue('), kyc.indexOf('function renderKycQueue('));
 const queueRenderCode = kyc.slice(kyc.indexOf('function renderKycQueue('), kyc.indexOf('function clearKycEvidence('));
 const resolveCode = kyc.slice(kyc.indexOf('async function adminResolveKyc('));
@@ -132,6 +135,58 @@ test('late evidence response cannot reopen a review after admin access is revoke
     assert.equal(opened, 0);
     assert.equal(kycState.requestId, null);
     assert.equal(el('kyc-evidence-name').textContent, '');
+});
+
+test('closing KYC review clears private images and identity fields from the DOM', () => {
+    const kycState = { requestId: 'request-1', evidenceRequest: 1 };
+    const modal = { style: { display: 'flex' } };
+    const images = [{ src: 'private-card', removeAttribute(name) { if (name === 'src') this.src = ''; } }];
+    const identity = [{ textContent: 'Private Name', replaceChildren() { this.textContent = ''; } }, { textContent: '1234567890123', replaceChildren() { this.textContent = ''; } }];
+    const fields = { 'kyc-evidence-name': identity[0], 'kyc-evidence-id': identity[1], 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: 'private reason' }, 'kyc-review-error': { textContent: 'private error' }, 'modal-kyc-review': modal };
+    const context = vm.createContext({
+        kycState, document: {
+            getElementById: id => fields[id],
+            querySelectorAll: selector => selector === '#modal-kyc-review img' ? images : []
+        }
+    });
+    vm.runInContext(kyc.slice(kyc.indexOf('function clearKycEvidence()'), kyc.indexOf('async function openKycReview(')) + modalCode, context);
+    vm.runInContext("closeModal('modal-kyc-review')", context);
+    assert.equal(modal.style.display, 'none');
+    assert.equal(images[0].src, '');
+    assert.equal(identity[0].textContent, '');
+    assert.equal(identity[1].textContent, '');
+    assert.equal(fields['kyc-reviewed'].checked, false);
+    assert.equal(fields['kyc-reject-reason'].value, '');
+    assert.equal(fields['kyc-review-error'].textContent, '');
+    assert.equal(kycState.requestId, null);
+    assert.equal(kycState.evidenceRequest, 2);
+});
+
+test('older KYC evidence cannot reopen or overwrite a newer review', async () => {
+    const pending = [];
+    const opened = [];
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: null };
+    const fields = new Map();
+    const el = id => {
+        if (!fields.has(id)) fields.set(id, { textContent: '', value: '', checked: false, src: '', replaceChildren() { this.textContent = ''; }, removeAttribute() { this.src = ''; } });
+        return fields.get(id);
+    };
+    const context = vm.createContext({
+        kycState, document: { getElementById: el, querySelectorAll: () => [] },
+        kycCall: (_, data) => new Promise(resolve => pending.push({ id: data.requestId, resolve })),
+        openModal: () => opened.push(kycState.requestId), showToast() {}
+    });
+    vm.runInContext(clearReviewCode, context);
+    const oldRequest = vm.runInContext("openKycReview('old')", context);
+    const newRequest = vm.runInContext("openKycReview('new')", context);
+    pending[1].resolve({ fullName: 'New User', idNumber: '222', images: ['new-image'] });
+    await newRequest;
+    pending[0].resolve({ fullName: 'Old User', idNumber: '111', images: ['old-image'] });
+    await oldRequest;
+    assert.deepEqual(opened, ['new']);
+    assert.equal(kycState.requestId, 'new');
+    assert.equal(el('kyc-evidence-name').textContent, 'New User');
+    assert.equal(el('kyc-evidence-0').src, 'new-image');
 });
 
 test('late KYC queue response cannot restore private requests after admin access is revoked', async () => {

@@ -3611,10 +3611,6 @@ async function runAiDisputeClassification(chatLogs, reason, amount, category) {
     };
 }
 
-// Modal helpers; real manual KYC is implemented in kyc.js.
-function openModal(id) { const modal = document.getElementById(id); if (modal) modal.style.display = 'flex'; }
-function closeModal(id) { const modal = document.getElementById(id); if (modal) modal.style.display = 'none'; if (id === 'modal-kyc-review') clearKycEvidence(); }
-
 // ==========================================================================
 // Admin Control Room Logic
 // ==========================================================================
@@ -4596,6 +4592,7 @@ function openModal(modalId) {
 function closeModal(modalId) {
     const el = document.getElementById(modalId);
     if (el) el.style.display = 'none';
+    if (modalId === 'modal-kyc-review') clearKycEvidence();
 }
 
 /* ================= PDPA & TERMS WIZARD LOGIC ================= */
