@@ -275,6 +275,7 @@ async function refreshKycQueue(next = false) {
     const cursor = next ? kycState.cursor : null;
     kycState.queueLoading = true;
     kycState.queueError = '';
+    state.kycQueue = [];
     renderAdminPanel();
     try {
         const result = await kycCall('kycList', { cursor });
