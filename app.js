@@ -933,6 +933,26 @@ function claimActiveSession(user) {
         .catch(failSession);
 }
 
+function loadRoomPreferences(userId) {
+    let failed = false;
+    for (const [field, key] of [
+        ['archivedRooms', 'archived'], ['pinnedRooms', 'pinned'],
+        ['closedRooms', 'closed'], ['deletedRooms', 'deleted']
+    ]) {
+        state[field] = [];
+        try {
+            const raw = localStorage.getItem(`flixo_${key}_rooms_${userId}`);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed) || !parsed.every(id => typeof id === 'string')) throw new Error('Invalid room preference');
+            state[field] = parsed;
+        } catch (_) {
+            failed = true;
+        }
+    }
+    return failed;
+}
+
 function enterMainApp(user, authUid = null) {
     state.loggedInUser = user;
     state.sessionAuthUid = authUid;
@@ -943,22 +963,7 @@ function enterMainApp(user, authUid = null) {
         localStorage.setItem('flixo_saved_session', JSON.stringify({ identifier: user.email || user.phone, displayName: user.name, photoURL: user.avatar }));
     } catch(e) {}
     
-    // Load persistent user preferences from localStorage
-    try {
-        const storedArchived = localStorage.getItem(`flixo_archived_rooms_${user.id}`);
-        state.archivedRooms = storedArchived ? JSON.parse(storedArchived) : [];
-        
-        const storedPinned = localStorage.getItem(`flixo_pinned_rooms_${user.id}`);
-        state.pinnedRooms = storedPinned ? JSON.parse(storedPinned) : [];
-        
-        const storedClosed = localStorage.getItem(`flixo_closed_rooms_${user.id}`);
-        state.closedRooms = storedClosed ? JSON.parse(storedClosed) : [];
-        
-        const storedDeleted = localStorage.getItem(`flixo_deleted_rooms_${user.id}`);
-        state.deletedRooms = storedDeleted ? JSON.parse(storedDeleted) : [];
-    } catch (e) {
-        console.error("Error loading localStorage preferences:", e);
-    }
+    const preferencesLoadFailed = loadRoomPreferences(user.id);
     
     document.getElementById('login-container').style.display = 'none';
     document.getElementById('app-container').style.display = 'block';
@@ -991,6 +996,7 @@ function enterMainApp(user, authUid = null) {
 
     // Show smooth toast instead of disruptive alert
     showToast(`✓ เข้าสู่ระบบสำเร็จ! ID: ${user.id}`, 'success');
+    if (preferencesLoadFailed) showToast('อ่านการตั้งค่ารายการดีลบางส่วนไม่ได้ ระบบใช้ค่าเริ่มต้นสำหรับรายการนั้น', 'warning');
 }
 
 function resetSessionState() {
