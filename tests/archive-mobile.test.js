@@ -9,7 +9,7 @@ const code = [
     app.slice(app.indexOf('function selectRoom('), app.indexOf('function applyChatComposerState('))
 ].join('\n');
 
-function setup({ role = 'buyer', archived = false, completed = false } = {}) {
+function setup({ role = 'buyer', archived = false, completed = false, storageFails = false } = {}) {
     const room = {
         id: 'room-1', buyerId: 'buyer', sellerId: 'seller',
         status: completed ? 'closed' : 'open', escrowStatus: completed ? 'released' : 'none'
@@ -35,12 +35,27 @@ function setup({ role = 'buyer', archived = false, completed = false } = {}) {
         activeUnsubscribers: { messages: () => { calls.unsub++; } },
         chatMessageListenerRequest: 2,
         renderDealsSidebar() { calls.renders++; }, updateViews() { calls.views++; },
-        localStorage: { setItem: (key, value) => calls.saves.push([key, value]) },
+        localStorage: { setItem: (key, value) => {
+            if (storageFails) throw new Error('storage blocked');
+            calls.saves.push([key, value]);
+        } },
         showToast: (...args) => notices.push(args),
         clearPendingSearchedDeal() {}, searchedDealOpenError: ''
     });
     vm.runInContext(code, context);
     return { context, state, calls, notices, classes };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: archive storage failure keeps mobile usable and explains reload risk`, () => {
+        const env = setup({ role, storageFails: true });
+        assert.doesNotThrow(() => vm.runInContext('toggleArchiveRoom("room-1")', env.context));
+        assert.equal(env.classes.has('mobile-room-open'), false);
+        assert.equal(env.state.activeRoomId, null);
+        assert.equal(env.notices.length, 1);
+        assert.equal(env.notices[0][1], 'warning');
+        assert.match(env.notices[0][0], /เปิดหน้าใหม่/);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {

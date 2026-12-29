@@ -2006,12 +2006,13 @@ function toggleArchiveRoom(roomId) {
         return;
     }
     const idx = state.archivedRooms.indexOf(roomId);
+    let successMessage;
     if (idx > -1) {
         state.archivedRooms.splice(idx, 1);
         state.showArchived = false;
         selectRoom(roomId);
         const completed = room.status === 'closed' || room.escrowStatus === 'released' || state.closedRooms.includes(roomId);
-        showToast(completed ? 'นำดีลกลับมาแล้ว ดูประวัติแชทได้ แต่ส่งข้อความเพิ่มไม่ได้' : 'นำดีลกลับมาแล้ว เปิดแชทต่อได้', 'success');
+        successMessage = completed ? 'นำดีลกลับมาแล้ว ดูประวัติแชทได้ แต่ส่งข้อความเพิ่มไม่ได้' : 'นำดีลกลับมาแล้ว เปิดแชทต่อได้';
     } else {
         state.archivedRooms.push(roomId);
         if (state.activeRoomId === roomId) {
@@ -2026,11 +2027,17 @@ function toggleArchiveRoom(roomId) {
         }
         renderDealsSidebar();
         updateViews();
-        showToast('เก็บดีลเรียบร้อยแล้ว (ประวัติแชทยังคงอยู่)', 'success');
+        successMessage = 'เก็บดีลเรียบร้อยแล้ว (ประวัติแชทยังคงอยู่)';
     }
     if (state.loggedInUser) {
-        localStorage.setItem(`flixo_archived_rooms_${state.loggedInUser.id}`, JSON.stringify(state.archivedRooms));
+        try {
+            localStorage.setItem(`flixo_archived_rooms_${state.loggedInUser.id}`, JSON.stringify(state.archivedRooms));
+        } catch (_) {
+            showToast('บันทึกรายการเก็บดีลไม่ได้ การเปลี่ยนแปลงนี้อาจหายเมื่อเปิดหน้าใหม่', 'warning');
+            return;
+        }
     }
+    showToast(successMessage, 'success');
 }
 
 function toggleShowArchived() {
