@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('function getPartnerNickname('), app.indexOf('/* ================= GLOBAL MODAL HELPERS'));
+
+function setup(role, storageFails = false) {
+    const state = { loggedInUser: { id: role }, rooms: [{ id: 'deal-1', buyerId: 'buyer', sellerId: 'seller' }] };
+    const fields = { 'rename-partner-room-id': { value: 'deal-1' }, 'rename-partner-input': { value: 'ชื่อใหม่' } };
+    const calls = { closes: 0, views: 0, toasts: [], saves: [] };
+    const context = vm.createContext({
+        state,
+        document: { getElementById: id => fields[id] || null },
+        localStorage: {
+            getItem: () => '{}',
+            setItem(key, value) {
+                if (storageFails) throw new Error('storage blocked');
+                calls.saves.push([key, value]);
+            }
+        },
+        closeModal: () => { calls.closes++; }, updateViews: () => { calls.views++; },
+        showToast: (...args) => calls.toasts.push(args), console: { error() {} }
+    });
+    vm.runInContext(code, context);
+    return { context, calls, fields };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: failed nickname save keeps modal and draft open`, () => {
+        const env = setup(role, true);
+        env.context.submitPartnerNickname();
+        assert.equal(env.calls.closes, 0);
+        assert.equal(env.calls.views, 0);
+        assert.equal(env.fields['rename-partner-input'].value, 'ชื่อใหม่');
+        assert.equal(env.calls.toasts[0][1], 'error');
+    });
+
+    test(`${role}: successful nickname save closes modal`, () => {
+        const env = setup(role);
+        env.context.submitPartnerNickname();
+        assert.equal(env.calls.saves.length, 1);
+        assert.equal(env.calls.closes, 1);
+        assert.equal(env.calls.views, 1);
+        assert.equal(env.calls.toasts[0][1], 'success');
+    });
+
+    test(`${role}: failed reset keeps the nickname modal open`, () => {
+        const env = setup(role, true);
+        env.context.clearPartnerNickname();
+        assert.equal(env.calls.closes, 0);
+        assert.equal(env.calls.toasts[0][1], 'error');
+    });
+}

@@ -4504,7 +4504,7 @@ function getPartnerNickname(roomId, partnerId) {
 }
 
 function savePartnerNickname(roomId, partnerId, nickname) {
-    if (!state.loggedInUser) return;
+    if (!state.loggedInUser) return false;
     const storageKey = `flixo_nicknames_${state.loggedInUser.id}`;
     try {
         const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
@@ -4518,8 +4518,10 @@ function savePartnerNickname(roomId, partnerId, nickname) {
         localStorage.setItem(storageKey, JSON.stringify(data));
     } catch (e) {
         console.error("Error saving nickname:", e);
+        return false;
     }
     updateViews();
+    return true;
 }
 
 function openRenamePartnerModal(roomId) {
@@ -4553,13 +4555,16 @@ function submitPartnerNickname() {
     const roomId = roomIdEl.value;
     const input = document.getElementById('rename-partner-input');
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room) return;
+    if (!room || !state.loggedInUser || ![room.buyerId, room.sellerId].includes(state.loggedInUser.id)) return;
     
     const isBuyer = room.buyerId === state.loggedInUser.id;
     const partnerId = isBuyer ? room.sellerId : room.buyerId;
     const nickname = input ? input.value : '';
     
-    savePartnerNickname(roomId, partnerId, nickname);
+    if (!savePartnerNickname(roomId, partnerId, nickname)) {
+        showToast('บันทึกชื่อคู่ค้าไม่สำเร็จ กรุณาลองใหม่', 'error');
+        return;
+    }
     closeModal('modal-rename-partner');
     showToast('✅ บันทึกชื่อตั้งเองเรียบร้อยแล้ว (เห็นเฉพาะคุณ)', 'success');
 }
@@ -4569,12 +4574,15 @@ function clearPartnerNickname() {
     if (!roomIdEl) return;
     const roomId = roomIdEl.value;
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room) return;
+    if (!room || !state.loggedInUser || ![room.buyerId, room.sellerId].includes(state.loggedInUser.id)) return;
     
     const isBuyer = room.buyerId === state.loggedInUser.id;
     const partnerId = isBuyer ? room.sellerId : room.buyerId;
     
-    savePartnerNickname(roomId, partnerId, '');
+    if (!savePartnerNickname(roomId, partnerId, '')) {
+        showToast('คืนค่าชื่อคู่ค้าไม่สำเร็จ กรุณาลองใหม่', 'error');
+        return;
+    }
     closeModal('modal-rename-partner');
     showToast('🔄 คืนค่าเป็นชื่อเดิมเรียบร้อยแล้ว', 'info');
 }
