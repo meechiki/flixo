@@ -65,7 +65,20 @@ test('admin listener error clears previously loaded private data', () => {
     assert.equal(env.state.disputes.length, 0);
     assert.equal(env.state.activeDisputeId, null);
     assert.equal(env.state.adminDisputeMessages.length, 0);
-    assert.equal(env.renders(), 1);
+    assert.equal(env.renders(), 2);
+    assert.equal(env.state.adminDisputesLoadState, 'error');
+});
+
+test('admin queue distinguishes loading, empty success, and failure', () => {
+    const env = setup();
+    vm.runInContext('listenToAdminDisputes(true)', env.context);
+    assert.equal(env.state.adminDisputesLoadState, 'loading');
+    env.listeners[0].success({ forEach() {} });
+    assert.equal(env.state.adminDisputesLoadState, 'ready');
+    env.listeners[0].error(new Error('offline'));
+    assert.equal(env.state.adminDisputesLoadState, 'error');
+    assert.match(app, /โหลดตั๋วข้อพิพาทไม่สำเร็จ/);
+    assert.match(app, /กำลังโหลดตั๋วข้อพิพาท/);
 });
 
 test('removed selected ticket clears its cached chat and selection', () => {

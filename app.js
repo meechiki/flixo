@@ -106,6 +106,7 @@ let state = {
     closedRooms: [],
     deletedRooms: [],
     archivedDisputes: [],
+    adminDisputesLoadState: 'ready',
     showArchivedDisputes: false,
     showArchived: false,
     notifTimestamps: {},
@@ -1028,6 +1029,7 @@ function resetSessionState() {
     state.archivedRooms = [];
     state.showArchived = false;
     state.archivedDisputes = [];
+    state.adminDisputesLoadState = 'ready';
     state.showArchivedDisputes = false;
     clearPendingSearchedDeal();
     searchedDealOpenError = '';
@@ -1219,12 +1221,21 @@ function listenToAdminDisputes(isAdmin) {
     state.activeDisputeId = null;
     state.adminDisputeMessages = [];
     state.adminDisputeLogsState = 'ready';
-    if (!isAdmin || !db) return;
+    state.adminDisputesLoadState = 'ready';
+    if (!isAdmin || !hasAdminUiAccess()) return;
+    if (!db) {
+        state.adminDisputesLoadState = 'error';
+        renderAdminPanel();
+        return;
+    }
+    state.adminDisputesLoadState = 'loading';
+    renderAdminPanel();
     activeUnsubscribers.disputes = db.collection('disputes').onSnapshot(snapshot => {
         if (request !== adminDisputeListenerRequest || !hasAdminUiAccess()) return;
         const list = [];
         snapshot.forEach(doc => list.push({ ...doc.data(), id: doc.id }));
         state.disputes = list;
+        state.adminDisputesLoadState = 'ready';
         if (state.activeDisputeId && !list.some(ticket => ticket.id === state.activeDisputeId)) {
             adminDisputeMessageRequest++;
             state.activeDisputeId = null;
@@ -1239,6 +1250,7 @@ function listenToAdminDisputes(isAdmin) {
         state.activeDisputeId = null;
         state.adminDisputeMessages = [];
         state.adminDisputeLogsState = 'error';
+        state.adminDisputesLoadState = 'error';
         renderAdminPanel();
     });
 }
@@ -3667,7 +3679,11 @@ function renderAdminPanel() {
                 ? (state.archivedDisputes||[]).includes(d.id) 
                 : !(state.archivedDisputes||[]).includes(d.id)
         );
-        if (filteredDisputes.length === 0) {
+        if (filteredDisputes.length === 0 && isFirebaseEnabled && state.adminDisputesLoadState === 'loading') {
+            disputeHtml = '<tr><td colspan="6" class="text-center text-muted" style="padding:24px;">กำลังโหลดตั๋วข้อพิพาท...</td></tr>';
+        } else if (filteredDisputes.length === 0 && isFirebaseEnabled && state.adminDisputesLoadState === 'error') {
+            disputeHtml = '<tr><td colspan="6" class="text-center text-muted" style="padding:24px;">โหลดตั๋วข้อพิพาทไม่สำเร็จ <button type="button" class="btn-secondary btn-sm" onclick="listenToAdminDisputes(true)">ลองใหม่</button></td></tr>';
+        } else if (filteredDisputes.length === 0) {
             disputeHtml = `<tr><td colspan="6" class="text-center text-muted" style="padding: 24px;"><i class="fa-solid fa-box-open" style="margin-right:6px;"></i> ${state.showArchivedDisputes ? 'ไม่มีตั๋วที่เก็บไว้' : 'ไม่มีตั๋วข้อพิพาทเปิดค้าง'}</td></tr>`;
         } else {
             filteredDisputes.forEach(d => {
