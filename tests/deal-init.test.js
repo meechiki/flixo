@@ -47,6 +47,14 @@ function setup({ role = 'buyer', existing = false, failure = false, deferred = f
 }
 
 for (const role of ['buyer', 'seller']) {
+    test(`${role}: searched-room navigation cannot use a stale account`, () => {
+        const env = setup({ role });
+        env.context.auth.currentUser.uid = 'different-account';
+        vm.runInContext("openSearchedDeal('old-room')", env.context);
+        assert.equal(env.state.activeRoomId, null);
+        assert.deepEqual(env.calls.tabs, []);
+        assert.match(env.calls.status.at(-1)[0], /เข้าสู่ระบบ/);
+    });
     test(`${role}: stale partner card cannot open a room after Firebase Auth signs out`, async () => {
         const env = setup({ role });
         env.context.auth.currentUser = null;
