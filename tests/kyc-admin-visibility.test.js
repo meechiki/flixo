@@ -252,6 +252,22 @@ test('KYC queue failure clears stale pagination and reports an error for retry',
     assert.match(kycState.queueError, /รีเฟรช/);
 });
 
+test('KYC queue hides stale requests as soon as a refresh starts', async () => {
+    let finish;
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, cursor: 'old-cursor' };
+    const state = { kycQueue: [{ id: 'old-request' }] };
+    const context = vm.createContext({
+        kycState, state, kycCall: () => new Promise(resolve => { finish = resolve; }),
+        renderAdminPanel() {}, kycError: () => 'โหลดไม่สำเร็จ'
+    });
+    vm.runInContext(queueCode, context);
+    const pending = vm.runInContext('refreshKycQueue()', context);
+    assert.equal(state.kycQueue.length, 0);
+    assert.equal(kycState.queueLoading, true);
+    finish({ items: [], cursor: null });
+    await pending;
+});
+
 test('KYC queue shows loading and disables review, refresh and paging until the request settles', () => {
     const rows = [];
     const body = { replaceChildren() { rows.length = 0; }, insertRow() {
