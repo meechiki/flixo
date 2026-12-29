@@ -90,3 +90,45 @@ for (const currentUser of [null, { isAnonymous: true }]) {
         assert.match(error.textContent, /ยังไม่เปิดรับเอกสาร/);
     });
 }
+
+test('stopping a KYC session releases its submit lock for the next account', () => {
+    const kycState = { timer: null, generation: 2, busy: true, images: {}, versions: {} };
+    const form = { reset() {} };
+    const modal = { style: {} };
+    const context = vm.createContext({
+        kycState, clearInterval() {}, clearKycEvidence() {},
+        document: { querySelectorAll: () => [], getElementById: id => id === 'kyc-form' ? form : modal }
+    });
+    vm.runInContext(kyc.slice(kyc.indexOf('function stopKycSession()'), kyc.indexOf('function startKycSession()')), context);
+    vm.runInContext('stopKycSession()', context);
+    assert.equal(kycState.busy, false);
+    assert.equal(kycState.generation, 3);
+});
+
+test('late KYC submit failure cannot write an error or release the next account submit lock', async () => {
+    let rejectOld;
+    let renders = 0;
+    const kycState = { generation: 1, busy: false, status: 'unverified', serviceChecked: true, serviceError: '', images: { idCard: 'image', selfie: 'image' } };
+    const state = { loggedInUser: { id: 'old-account' } };
+    const fields = new Map();
+    const field = id => {
+        if (!fields.has(id)) fields.set(id, { checked: true, value: id === 'kyc-full-name' ? 'Old Account' : '1234567890123', textContent: '' });
+        return fields.get(id);
+    };
+    const context = vm.createContext({
+        kycState, state, auth: { currentUser: { isAnonymous: false } },
+        document: { getElementById: field }, renderKycStep() { renders++; },
+        kycCall: () => new Promise((_, reject) => { rejectOld = reject; }), kycError: () => 'old account error'
+    });
+    vm.runInContext(kyc.slice(kyc.indexOf('async function submitKyc()'), kyc.indexOf('async function refreshKycQueue(')), context);
+    const oldSubmit = vm.runInContext('submitKyc()', context);
+    assert.equal(kycState.busy, true);
+    kycState.generation++;
+    kycState.busy = true; // A new account has already started its own submission.
+    state.loggedInUser = { id: 'new-account' };
+    rejectOld(new Error('offline'));
+    await oldSubmit;
+    assert.equal(field('kyc-error').textContent, '');
+    assert.equal(kycState.busy, true);
+    assert.equal(renders, 1);
+});

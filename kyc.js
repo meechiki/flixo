@@ -11,6 +11,7 @@ function kycError(error) {
 function stopKycSession() {
     clearInterval(kycState.timer);
     kycState.generation++;
+    kycState.busy = false;
     kycState.status = 'unverified';
     kycState.reason = '';
     kycState.images = {};
@@ -249,8 +250,14 @@ async function submitKyc() {
         document.querySelectorAll('#modal-kyc img').forEach(img => img.removeAttribute('src'));
         document.getElementById('kyc-error').textContent = '';
         renderProfileKyc();
-    } catch (error) { document.getElementById('kyc-error').textContent = kycError(error); }
-    finally { kycState.busy = false; renderKycStep(); }
+    } catch (error) {
+        if (generation === kycState.generation && state.loggedInUser) document.getElementById('kyc-error').textContent = kycError(error);
+    } finally {
+        if (generation === kycState.generation) {
+            kycState.busy = false;
+            renderKycStep();
+        }
+    }
 }
 async function refreshKycQueue(next = false) {
     if (!kycState.isAdmin) return;
