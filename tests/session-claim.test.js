@@ -81,3 +81,27 @@ test('listener error signs out when the session is still current', async () => {
     assert.equal(env.calls.reset, 1);
     assert.equal(env.calls.logout, 1);
 });
+
+test('claim result only permits a success notice after Firebase has saved it', async () => {
+    const env = setup();
+    const claim = env.context.claimActiveSession(env.user);
+    let successNotices = 0;
+    claim.then(saved => { if (saved) successNotices++; });
+    assert.equal(successNotices, 0);
+    env.calls.resolve();
+    await claim;
+    assert.equal(successNotices, 1);
+});
+
+test('failed or stale claim cannot produce a success notice', async () => {
+    const failed = setup();
+    const rejected = failed.context.claimActiveSession(failed.user);
+    failed.calls.reject(new Error('offline'));
+    assert.equal(await rejected, false);
+
+    const stale = setup();
+    const delayed = stale.context.claimActiveSession(stale.user);
+    stale.state.loggedInUser = { id: 'seller' };
+    stale.calls.resolve();
+    assert.equal(await delayed, false);
+});

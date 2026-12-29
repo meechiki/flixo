@@ -921,16 +921,20 @@ function claimActiveSession(user) {
         resetSessionState();
         showToast('ยืนยันการเข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่', 'error');
     };
-    db.collection('users').doc(user.id).update({ activeSessionId: sessionId })
+    return db.collection('users').doc(user.id).update({ activeSessionId: sessionId })
         .then(() => {
-            if (!isCurrentSession()) return;
+            if (!isCurrentSession()) return false;
             activeUnsubscribers.session = db.collection('users').doc(user.id).onSnapshot(docSnap => {
                 if (!isCurrentSession()) return;
                 const data = docSnap.data();
                 if (data && data.activeSessionId && data.activeSessionId !== sessionId) forceLogoutOtherSession();
             }, failSession);
+            return true;
         })
-        .catch(failSession);
+        .catch(() => {
+            failSession();
+            return false;
+        });
 }
 
 function loadRoomPreferences(userId) {
@@ -988,15 +992,18 @@ function enterMainApp(user, authUid = null) {
     // device overwriting it. Attaching the listener before the write commits
     // would see the previous session's id on the first snapshot and
     // immediately kick this brand-new login out.
-    if (isFirebaseEnabled && db) {
-        claimActiveSession(user);
-    }
-
     updateViews();
 
-    // Show smooth toast instead of disruptive alert
-    showToast(`✓ เข้าสู่ระบบสำเร็จ! ID: ${user.id}`, 'success');
-    if (preferencesLoadFailed) showToast('อ่านการตั้งค่ารายการดีลบางส่วนไม่ได้ ระบบใช้ค่าเริ่มต้นสำหรับรายการนั้น', 'warning');
+    const showLoginFeedback = () => {
+        if (state.loggedInUser !== user) return;
+        showToast(`✓ เข้าสู่ระบบสำเร็จ! ID: ${user.id}`, 'success');
+        if (preferencesLoadFailed) showToast('อ่านการตั้งค่ารายการดีลบางส่วนไม่ได้ ระบบใช้ค่าเริ่มต้นสำหรับรายการนั้น', 'warning');
+    };
+    if (isFirebaseEnabled && db) {
+        claimActiveSession(user).then(claimed => { if (claimed) showLoginFeedback(); });
+    } else {
+        showLoginFeedback();
+    }
 }
 
 function resetSessionState() {
