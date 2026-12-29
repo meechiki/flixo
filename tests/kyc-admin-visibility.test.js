@@ -24,7 +24,7 @@ function setup({ status = 'approved', claim = true, fail = false, activeTab = 'a
         kycCall: async () => { if (fail) throw Error('offline'); return { status, requestId: 'r1' }; },
         auth: { currentUser: { getIdTokenResult: async () => ({ claims: { kycAdmin: claim } }) } },
         kycError: () => 'บริการขัดข้อง',
-        document: { getElementById: id => id === 'tab-admin' ? adminTab : modal },
+        document: { getElementById: id => id === 'tab-admin' ? adminTab : modal, querySelectorAll: () => [] },
         refreshKycQueue: () => calls.queue++, listenToAdminDisputes: () => calls.disputesClosed++, initRealtimeListeners: () => calls.roomsReloaded++, changeAppTab: tab => { calls.tabs.push(tab); state.activeTab = tab; },
         renderProfileKyc: () => calls.profile++, renderKycStep() {}, clearKycEvidence: () => calls.evidenceCleared++
     });
@@ -302,7 +302,32 @@ test('late KYC decision does not claim success after admin access is revoked', a
     assert.equal(closed, 0);
     assert.equal(refreshed, 0);
     assert.equal(notices.length, 0);
-    assert.equal(buttons[0].disabled, false);
+    assert.equal(buttons[0].disabled, true); // Revocation cleanup owns the old controls.
+});
+
+test('late KYC decision cannot release a new account decision lock', async () => {
+    let finishOld;
+    let calls = 0;
+    const buttons = [{ disabled: false }];
+    const fields = { 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: '' }, 'kyc-review-error': { textContent: '' }, 'kyc-review-status': { textContent: '' } };
+    const kycState = { generation: 1, reviewGeneration: 0, isAdmin: true, requestId: 'old', reviewBusy: false };
+    const context = vm.createContext({
+        kycState, document: { getElementById: id => fields[id], querySelectorAll: () => buttons },
+        kycCall: () => { calls++; return new Promise(resolve => { finishOld = resolve; }); },
+        closeModal() {}, refreshKycQueue: async () => {}, showToast() {}
+    });
+    vm.runInContext(resolveCode, context);
+    const oldDecision = vm.runInContext('adminResolveKyc(true)', context);
+    kycState.generation++;
+    kycState.requestId = 'new';
+    kycState.reviewBusy = true;
+    fields['kyc-review-status'].textContent = 'new request saving';
+    finishOld({ status: 'approved' });
+    await oldDecision;
+    assert.equal(calls, 1);
+    assert.equal(kycState.reviewBusy, true);
+    assert.equal(buttons[0].disabled, true);
+    assert.equal(fields['kyc-review-status'].textContent, 'new request saving');
 });
 
 test('KYC decision validates review confirmation and rejection reason before calling the server', async () => {

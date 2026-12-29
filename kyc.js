@@ -12,6 +12,7 @@ function stopKycSession() {
     clearInterval(kycState.timer);
     kycState.generation++;
     kycState.busy = false;
+    kycState.reviewBusy = false;
     kycState.status = 'unverified';
     kycState.reason = '';
     kycState.images = {};
@@ -25,6 +26,7 @@ function stopKycSession() {
     document.getElementById('kyc-form').reset();
     document.getElementById('modal-kyc').style.display = 'none';
     document.getElementById('modal-kyc-review').style.display = 'none';
+    document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
     clearKycEvidence();
 }
 function startKycSession() {
@@ -70,6 +72,8 @@ async function refreshKycStatus() {
         kycState.cursor = null;
         kycState.queueLoading = false;
         kycState.queueError = '';
+        kycState.reviewBusy = false;
+        document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
         clearKycEvidence();
         document.getElementById('modal-kyc-review').style.display = 'none';
     }
@@ -361,8 +365,10 @@ async function adminResolveKyc(approve) {
         if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) document.getElementById('kyc-review-error').textContent = kycError(error);
     }
     finally {
-        kycState.reviewBusy = false;
-        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) document.getElementById('kyc-review-status').textContent = '';
-        document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) {
+            kycState.reviewBusy = false;
+            document.getElementById('kyc-review-status').textContent = '';
+            document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
+        }
     }
 }

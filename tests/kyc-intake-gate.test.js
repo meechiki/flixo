@@ -92,7 +92,7 @@ for (const currentUser of [null, { isAnonymous: true }]) {
 }
 
 test('stopping a KYC session releases its submit lock for the next account', () => {
-    const kycState = { timer: null, generation: 2, busy: true, images: {}, versions: {} };
+    const kycState = { timer: null, generation: 2, busy: true, reviewBusy: true, images: {}, versions: {} };
     const form = { reset() {} };
     const modal = { style: {} };
     const context = vm.createContext({
@@ -102,6 +102,7 @@ test('stopping a KYC session releases its submit lock for the next account', () 
     vm.runInContext(kyc.slice(kyc.indexOf('function stopKycSession()'), kyc.indexOf('function startKycSession()')), context);
     vm.runInContext('stopKycSession()', context);
     assert.equal(kycState.busy, false);
+    assert.equal(kycState.reviewBusy, false);
     assert.equal(kycState.generation, 3);
 });
 
