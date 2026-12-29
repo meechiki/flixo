@@ -142,7 +142,7 @@ test('closing KYC review clears private images and identity fields from the DOM'
     const modal = { style: { display: 'flex' } };
     const images = [{ src: 'private-card', removeAttribute(name) { if (name === 'src') this.src = ''; } }];
     const identity = [{ textContent: 'Private Name', replaceChildren() { this.textContent = ''; } }, { textContent: '1234567890123', replaceChildren() { this.textContent = ''; } }];
-    const fields = { 'kyc-evidence-name': identity[0], 'kyc-evidence-id': identity[1], 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: 'private reason' }, 'kyc-review-error': { textContent: 'private error' }, 'modal-kyc-review': modal };
+    const fields = { 'kyc-evidence-name': identity[0], 'kyc-evidence-id': identity[1], 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: 'private reason' }, 'kyc-review-error': { textContent: 'private error' }, 'kyc-review-status': { textContent: 'saving' }, 'modal-kyc-review': modal };
     const context = vm.createContext({
         kycState, document: {
             getElementById: id => fields[id],
@@ -158,6 +158,7 @@ test('closing KYC review clears private images and identity fields from the DOM'
     assert.equal(fields['kyc-reviewed'].checked, false);
     assert.equal(fields['kyc-reject-reason'].value, '');
     assert.equal(fields['kyc-review-error'].textContent, '');
+    assert.equal(fields['kyc-review-status'].textContent, '');
     assert.equal(kycState.requestId, null);
     assert.equal(kycState.evidenceRequest, 2);
 });
@@ -301,5 +302,46 @@ test('late KYC decision does not claim success after admin access is revoked', a
     assert.equal(closed, 0);
     assert.equal(refreshed, 0);
     assert.equal(notices.length, 0);
+    assert.equal(buttons[0].disabled, false);
+});
+
+test('KYC decision validates review confirmation and rejection reason before calling the server', async () => {
+    let calls = 0;
+    const fields = { 'kyc-reviewed': { checked: false }, 'kyc-reject-reason': { value: '' }, 'kyc-review-error': { textContent: '' }, 'kyc-review-status': { textContent: '' } };
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: 'request-1', reviewBusy: false };
+    const context = vm.createContext({
+        kycState, document: { getElementById: id => fields[id], querySelectorAll: () => [] },
+        kycCall: async () => { calls++; }, closeModal() {}, refreshKycQueue: async () => {}, showToast() {}
+    });
+    vm.runInContext(resolveCode, context);
+    await vm.runInContext('adminResolveKyc(true)', context);
+    assert.match(fields['kyc-review-error'].textContent, /ตรวจหลักฐาน/);
+    fields['kyc-reviewed'].checked = true;
+    fields['kyc-reject-reason'].value = 'สั้น';
+    await vm.runInContext('adminResolveKyc(false)', context);
+    assert.match(fields['kyc-review-error'].textContent, /5 ตัวอักษร/);
+    assert.equal(calls, 0);
+    assert.equal(kycState.reviewBusy, false);
+});
+
+test('KYC decision shows saving state and keeps a valid rejection reason', async () => {
+    let finish;
+    let payload;
+    const buttons = [{ disabled: false }];
+    const fields = { 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: ' ภาพบัตรไม่ชัดเจน ' }, 'kyc-review-error': { textContent: 'old error' }, 'kyc-review-status': { textContent: '' } };
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: 'request-1', reviewBusy: false };
+    const context = vm.createContext({
+        kycState, document: { getElementById: id => fields[id], querySelectorAll: () => buttons },
+        kycCall: (_, data) => { payload = data; return new Promise(resolve => { finish = resolve; }); },
+        closeModal() {}, refreshKycQueue: async () => {}, showToast() {}
+    });
+    vm.runInContext(resolveCode, context);
+    const saving = vm.runInContext('adminResolveKyc(false)', context);
+    assert.equal(payload.reason, 'ภาพบัตรไม่ชัดเจน');
+    assert.match(fields['kyc-review-status'].textContent, /กำลังบันทึก/);
+    assert.equal(buttons[0].disabled, true);
+    finish({ status: 'rejected' });
+    await saving;
+    assert.equal(fields['kyc-review-status'].textContent, '');
     assert.equal(buttons[0].disabled, false);
 });

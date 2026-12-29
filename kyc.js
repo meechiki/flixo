@@ -314,6 +314,7 @@ function clearKycEvidence() {
     document.getElementById('kyc-reviewed').checked = false;
     document.getElementById('kyc-reject-reason').value = '';
     document.getElementById('kyc-review-error').textContent = '';
+    document.getElementById('kyc-review-status').textContent = '';
     kycState.requestId = null;
 }
 async function openKycReview(id) {
@@ -339,21 +340,29 @@ async function openKycReview(id) {
 }
 async function adminResolveKyc(approve) {
     if (kycState.reviewBusy || !kycState.isAdmin || !kycState.requestId) return;
+    const reviewed = document.getElementById('kyc-reviewed').checked;
+    const reason = document.getElementById('kyc-reject-reason').value.trim();
+    const errorBox = document.getElementById('kyc-review-error');
+    if (!reviewed) { errorBox.textContent = 'กรุณาตรวจหลักฐานและยืนยันก่อนบันทึกผล'; return; }
+    if (!approve && (reason.length < 5 || reason.length > 500)) { errorBox.textContent = 'กรุณาระบุจุดที่ต้องแก้ไขอย่างน้อย 5 ตัวอักษร'; return; }
+    errorBox.textContent = '';
     const generation = kycState.generation;
     const reviewGeneration = kycState.reviewGeneration || 0;
     const requestId = kycState.requestId;
     kycState.reviewBusy = true;
+    document.getElementById('kyc-review-status').textContent = 'กำลังบันทึกผลตรวจ…';
     document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = true);
     try {
-        await kycCall('kycResolve', { requestId, decision: approve ? 'approved' : 'rejected', reason: document.getElementById('kyc-reject-reason').value.trim(), reviewed: document.getElementById('kyc-reviewed').checked });
+        await kycCall('kycResolve', { requestId, decision: approve ? 'approved' : 'rejected', reason, reviewed });
         if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || !kycState.isAdmin || kycState.requestId !== requestId) return;
         closeModal('modal-kyc-review'); await refreshKycQueue();
-        showToast('บันทึกผลตรวจแล้ว', 'success');
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) showToast('บันทึกผลตรวจแล้ว', 'success');
     } catch (error) {
         if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) document.getElementById('kyc-review-error').textContent = kycError(error);
     }
     finally {
         kycState.reviewBusy = false;
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) document.getElementById('kyc-review-status').textContent = '';
         document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
     }
 }
