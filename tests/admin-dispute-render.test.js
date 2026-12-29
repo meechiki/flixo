@@ -72,3 +72,22 @@ test('late chat query cannot replace a newly selected dispute', async () => {
     assert.equal(state.adminDisputeMessages.length, 0);
     assert.equal(renders, 4);
 });
+
+test('late chat query cannot restore messages after its ticket is removed', async () => {
+    const select = app.slice(app.indexOf('function adminSelectDispute('), app.indexOf('function renderAdminInvestigatorCard('));
+    let resolveQuery;
+    const state = { loggedInUser: { id: 'admin' }, activeDisputeId: null, disputes: [{ id: 'ticket', roomId: 'room-1' }], adminDisputeMessages: [] };
+    const context = vm.createContext({
+        state, isFirebaseEnabled: true, adminDisputeMessageRequest: 0,
+        hasAdminUiAccess: () => true, updateViews() {}, console: { error() {} },
+        db: { collection: () => ({ doc: () => ({ collection: () => ({ orderBy: () => ({ get: () => new Promise(resolve => { resolveQuery = resolve; }) }) }) }) }) }
+    });
+    vm.runInContext(select, context);
+    context.adminSelectDispute('ticket');
+    state.disputes = [];
+    resolveQuery({ forEach: fn => fn({ data: () => ({ text: 'private log' }) }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.adminDisputeMessages.length, 0);
+    context.adminSelectDispute('missing');
+    assert.equal(state.activeDisputeId, 'ticket');
+});

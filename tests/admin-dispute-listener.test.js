@@ -67,3 +67,15 @@ test('admin listener error clears previously loaded private data', () => {
     assert.equal(env.state.adminDisputeMessages.length, 0);
     assert.equal(env.renders(), 1);
 });
+
+test('removed selected ticket clears its cached chat and selection', () => {
+    const env = setup();
+    vm.runInContext('listenToAdminDisputes(true)', env.context);
+    env.state.activeDisputeId = 'old';
+    env.state.adminDisputeMessages = [{ text: 'private chat' }];
+    const before = vm.runInContext('adminDisputeMessageRequest', env.context);
+    env.listeners[0].success({ forEach() {} });
+    assert.equal(env.state.activeDisputeId, null);
+    assert.equal(env.state.adminDisputeMessages.length, 0);
+    assert.equal(vm.runInContext('adminDisputeMessageRequest', env.context), before + 1);
+});

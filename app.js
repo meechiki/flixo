@@ -1225,6 +1225,12 @@ function listenToAdminDisputes(isAdmin) {
         const list = [];
         snapshot.forEach(doc => list.push({ ...doc.data(), id: doc.id }));
         state.disputes = list;
+        if (state.activeDisputeId && !list.some(ticket => ticket.id === state.activeDisputeId)) {
+            adminDisputeMessageRequest++;
+            state.activeDisputeId = null;
+            state.adminDisputeMessages = [];
+            state.adminDisputeLogsState = 'ready';
+        }
         renderAdminPanel();
     }, err => {
         if (request !== adminDisputeListenerRequest) return;
@@ -3714,19 +3720,20 @@ function renderAdminPanel() {
 // Select dispute to load its chat messages in real-time for the admin investigator card
 function adminSelectDispute(id) {
     if (isFirebaseEnabled && !hasAdminUiAccess()) return;
+    const ticket = state.disputes.find(d => d.id === id);
+    if (!ticket) return;
     const request = ++adminDisputeMessageRequest;
     const sessionUser = state.loggedInUser;
     state.activeDisputeId = id;
     state.adminDisputeMessages = [];
     
-    const ticket = state.disputes.find(d => d.id === id);
     state.adminDisputeLogsState = ticket && isFirebaseEnabled ? 'loading' : 'ready';
     updateViews();
     if (ticket && isFirebaseEnabled) {
         // Query the specific room messages for the admin view
         db.collection('rooms').doc(ticket.roomId).collection('messages').orderBy('clientTimestamp').get()
             .then(snapshot => {
-                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess()) return;
+                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess() || !state.disputes.some(d => d.id === id && d.roomId === ticket.roomId)) return;
                 let msgs = [];
                 snapshot.forEach(doc => msgs.push(doc.data()));
                 state.adminDisputeMessages = msgs;
@@ -3734,7 +3741,7 @@ function adminSelectDispute(id) {
                 updateViews();
             })
             .catch(err => {
-                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess()) return;
+                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess() || !state.disputes.some(d => d.id === id && d.roomId === ticket.roomId)) return;
                 console.error("Error loading dispute logs:", err);
                 state.adminDisputeLogsState = 'error';
                 updateViews();
