@@ -27,7 +27,7 @@ function setup({ role = 'buyer', archived = false, completed = false, storageFai
         scrollIntoView() { calls.scrolls++; }
     };
     const context = vm.createContext({
-        state, document: {
+        state, isFirebaseEnabled: false, document: {
             querySelectorAll: () => [],
             getElementById: id => id === 'panel-deals' ? panel : null
         },
