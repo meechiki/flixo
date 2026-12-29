@@ -1019,11 +1019,15 @@ function resetSessionState() {
     state.searchQuery = '';
     state.searchResult = null;
     state.archivedRooms = [];
+    state.showArchived = false;
+    state.archivedDisputes = [];
+    state.showArchivedDisputes = false;
     clearPendingSearchedDeal();
     searchedDealOpenError = '';
     state.pinnedRooms = [];
     state.closedRooms = [];
     state.deletedRooms = [];
+    state.notifTimestamps = {};
 
     document.getElementById('login-phone').value = '';
     const otpInput = document.getElementById('otp-single-input');
