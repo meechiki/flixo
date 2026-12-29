@@ -331,16 +331,20 @@ async function openKycReview(id) {
     try {
         const d = await kycCall('kycEvidence', { requestId: id });
         if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || request !== kycState.evidenceRequest || !kycState.isAdmin) return;
-        kycState.requestId = id;
+        if (!d || !Array.isArray(d.images) || !d.images.length || !d.fullName || !d.idNumber) throw new Error('Incomplete KYC evidence');
         document.getElementById('kyc-evidence-name').textContent = d.fullName;
         document.getElementById('kyc-evidence-id').textContent = d.idNumber;
         d.images.forEach((src, i) => { document.getElementById(`kyc-evidence-${i}`).src = src; });
         document.getElementById('kyc-reviewed').checked = false;
         document.getElementById('kyc-reject-reason').value = '';
         document.getElementById('kyc-review-error').textContent = '';
+        kycState.requestId = id;
         openModal('modal-kyc-review');
     } catch (error) {
-        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && request === kycState.evidenceRequest && kycState.isAdmin) showToast(kycError(error), 'error');
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && request === kycState.evidenceRequest && kycState.isAdmin) {
+            clearKycEvidence();
+            showToast(kycError(error), 'error');
+        }
     }
 }
 async function adminResolveKyc(approve) {
