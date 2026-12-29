@@ -137,6 +137,28 @@ test('late evidence response cannot reopen a review after admin access is revoke
     assert.equal(el('kyc-evidence-name').textContent, '');
 });
 
+test('incomplete KYC evidence cannot leave a review request ready for approval', async () => {
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: null };
+    const fields = new Map();
+    const el = id => {
+        if (!fields.has(id)) fields.set(id, { textContent: '', value: '', checked: false, replaceChildren() { this.textContent = ''; } });
+        return fields.get(id);
+    };
+    let opened = 0;
+    let errors = 0;
+    const context = vm.createContext({
+        kycState, document: { getElementById: el, querySelectorAll: () => [] },
+        kycCall: async () => ({ fullName: 'Private', idNumber: '123', images: null }),
+        openModal() { opened++; }, showToast() { errors++; }, kycError: () => 'หลักฐานไม่ครบ'
+    });
+    vm.runInContext(clearReviewCode, context);
+    await vm.runInContext("openKycReview('incomplete')", context);
+    assert.equal(kycState.requestId, null);
+    assert.equal(opened, 0);
+    assert.equal(errors, 1);
+    assert.equal(el('kyc-evidence-name').textContent, '');
+});
+
 test('closing KYC review clears private images and identity fields from the DOM', () => {
     const kycState = { requestId: 'request-1', evidenceRequest: 1 };
     const modal = { style: { display: 'flex' } };
