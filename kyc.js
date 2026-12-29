@@ -331,7 +331,7 @@ async function openKycReview(id) {
     try {
         const d = await kycCall('kycEvidence', { requestId: id });
         if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || request !== kycState.evidenceRequest || !kycState.isAdmin) return;
-        if (!d || !Array.isArray(d.images) || !d.images.length || !d.fullName || !d.idNumber) throw new Error('Incomplete KYC evidence');
+        if (!d || !Array.isArray(d.images) || d.images.length !== 2 || !d.images.every(src => typeof src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) || !d.fullName || !d.idNumber) throw new Error('Incomplete KYC evidence');
         document.getElementById('kyc-evidence-name').textContent = d.fullName;
         document.getElementById('kyc-evidence-id').textContent = d.idNumber;
         d.images.forEach((src, i) => { document.getElementById(`kyc-evidence-${i}`).src = src; });
