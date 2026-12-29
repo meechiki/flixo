@@ -130,14 +130,14 @@ test('late evidence response cannot reopen a review after admin access is revoke
     const opening = vm.runInContext('openKycReview("request-1")', context);
     kycState.isAdmin = false;
     kycState.reviewGeneration++;
-    finish({ fullName: 'Private', idNumber: '1234567890123', images: ['private-image'] });
+    finish({ fullName: 'Private', idNumber: '1234567890123', images: ['data:image/jpeg;base64,dGVzdA==', 'data:image/jpeg;base64,dGVzdA=='] });
     await opening;
     assert.equal(opened, 0);
     assert.equal(kycState.requestId, null);
     assert.equal(el('kyc-evidence-name').textContent, '');
 });
 
-test('incomplete KYC evidence cannot leave a review request ready for approval', async () => {
+for (const images of [null, ['data:image/jpeg;base64,dGVzdA=='], ['data:image/jpeg;base64,dGVzdA==', 'https://example.invalid/card']]) test('incomplete or unsafe KYC evidence cannot leave a review request ready for approval', async () => {
     const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: null };
     const fields = new Map();
     const el = id => {
@@ -148,7 +148,7 @@ test('incomplete KYC evidence cannot leave a review request ready for approval',
     let errors = 0;
     const context = vm.createContext({
         kycState, document: { getElementById: el, querySelectorAll: () => [] },
-        kycCall: async () => ({ fullName: 'Private', idNumber: '123', images: null }),
+        kycCall: async () => ({ fullName: 'Private', idNumber: '123', images }),
         openModal() { opened++; }, showToast() { errors++; }, kycError: () => 'หลักฐานไม่ครบ'
     });
     vm.runInContext(clearReviewCode, context);
@@ -202,14 +202,14 @@ test('older KYC evidence cannot reopen or overwrite a newer review', async () =>
     vm.runInContext(clearReviewCode, context);
     const oldRequest = vm.runInContext("openKycReview('old')", context);
     const newRequest = vm.runInContext("openKycReview('new')", context);
-    pending[1].resolve({ fullName: 'New User', idNumber: '222', images: ['new-image'] });
+    pending[1].resolve({ fullName: 'New User', idNumber: '222', images: ['data:image/jpeg;base64,bmV3', 'data:image/jpeg;base64,bmV3'] });
     await newRequest;
-    pending[0].resolve({ fullName: 'Old User', idNumber: '111', images: ['old-image'] });
+    pending[0].resolve({ fullName: 'Old User', idNumber: '111', images: ['data:image/jpeg;base64,b2xk', 'data:image/jpeg;base64,b2xk'] });
     await oldRequest;
     assert.deepEqual(opened, ['new']);
     assert.equal(kycState.requestId, 'new');
     assert.equal(el('kyc-evidence-name').textContent, 'New User');
-    assert.equal(el('kyc-evidence-0').src, 'new-image');
+    assert.equal(el('kyc-evidence-0').src, 'data:image/jpeg;base64,bmV3');
 });
 
 test('late KYC queue response cannot restore private requests after admin access is revoked', async () => {
