@@ -1,0 +1,53 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync('app.js', 'utf8');
+const code = app.slice(app.indexOf('function togglePinRoom('), app.indexOf('function toggleArchiveRoom('));
+
+function setup(role, storageFails = false) {
+    const state = { loggedInUser: { id: role }, rooms: [{ id: 'deal-1' }], pinnedRooms: [] };
+    const calls = { saves: [], toasts: [], renders: 0 };
+    const context = vm.createContext({
+        state, document: { querySelectorAll: () => [] },
+        localStorage: { setItem(key, value) {
+            if (storageFails) throw new Error('storage blocked');
+            calls.saves.push([key, value]);
+        } },
+        showToast: (...args) => calls.toasts.push(args),
+        renderDealsSidebar: () => { calls.renders++; }
+    });
+    vm.runInContext(code, context);
+    return { state, calls, context };
+}
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: failed pin save leaves the deal unpinned and reports an error`, () => {
+        const env = setup(role, true);
+        assert.doesNotThrow(() => env.context.togglePinRoom('deal-1'));
+        assert.equal(env.state.pinnedRooms.length, 0);
+        assert.equal(env.calls.renders, 0);
+        assert.equal(env.calls.toasts[0][1], 'error');
+    });
+
+    test(`${role}: pin and unpin save before updating the sidebar`, () => {
+        const env = setup(role);
+        env.context.togglePinRoom('deal-1');
+        assert.equal(env.state.pinnedRooms[0], 'deal-1');
+        assert.match(env.calls.saves[0][1], /deal-1/);
+        env.context.togglePinRoom('deal-1');
+        assert.equal(env.state.pinnedRooms.length, 0);
+        assert.equal(env.calls.saves[1][1], '[]');
+        assert.equal(env.calls.renders, 2);
+    });
+}
+
+test('stale menu cannot pin a removed deal', () => {
+    const env = setup('buyer');
+    env.state.rooms = [];
+    env.context.togglePinRoom('deal-1');
+    assert.equal(env.calls.saves.length, 0);
+    assert.equal(env.state.pinnedRooms.length, 0);
+    assert.equal(env.calls.toasts[0][1], 'warning');
+});

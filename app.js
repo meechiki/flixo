@@ -1984,18 +1984,23 @@ function setRoomNickname(roomId) {
 
 function togglePinRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+    if (!state.loggedInUser || !state.rooms.some(r => r.id === roomId)) {
+        showToast('ไม่พบดีลนี้แล้ว กรุณาโหลดรายการใหม่', 'warning');
+        return;
+    }
     const idx = state.pinnedRooms.indexOf(roomId);
-    if (idx > -1) {
-        state.pinnedRooms.splice(idx, 1);
-        showToast('ยกเลิกปักหมุดแล้ว', 'success');
-    } else {
-        state.pinnedRooms.push(roomId);
-        showToast('ปักหมุดดีลเรียบร้อยแล้ว ✔', 'success');
+    const nextPinnedRooms = idx > -1
+        ? state.pinnedRooms.filter(id => id !== roomId)
+        : [...state.pinnedRooms, roomId];
+    try {
+        localStorage.setItem(`flixo_pinned_rooms_${state.loggedInUser.id}`, JSON.stringify(nextPinnedRooms));
+    } catch (_) {
+        showToast('บันทึกการปักหมุดไม่ได้ กรุณาตรวจพื้นที่เก็บข้อมูลของเบราว์เซอร์', 'error');
+        return;
     }
-    if (state.loggedInUser) {
-        localStorage.setItem(`flixo_pinned_rooms_${state.loggedInUser.id}`, JSON.stringify(state.pinnedRooms));
-    }
+    state.pinnedRooms = nextPinnedRooms;
     renderDealsSidebar();
+    showToast(idx > -1 ? 'ยกเลิกปักหมุดแล้ว' : 'ปักหมุดดีลเรียบร้อยแล้ว ✔', 'success');
 }
 
 function toggleArchiveRoom(roomId) {
