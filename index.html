@@ -558,9 +558,10 @@
                             <!-- KYC QUEUE -->
                             <div class="admin-panel-card">
                                 <div class="card-header">
-<h3>คิวตรวจ e-KYC (สูงสุด 25 รายการ)</h3><button class="btn-secondary btn-sm" onclick="refreshKycQueue()">รีเฟรช</button><button id="kyc-queue-next" class="btn-secondary btn-sm" onclick="refreshKycQueue(true)" hidden>หน้าถัดไป</button>
+<h3>คิวตรวจ e-KYC (สูงสุด 25 รายการ)</h3><button id="kyc-queue-refresh" class="btn-secondary btn-sm" onclick="refreshKycQueue()">รีเฟรช</button><button id="kyc-queue-next" class="btn-secondary btn-sm" onclick="refreshKycQueue(true)" hidden>หน้าถัดไป</button>
                                 </div>
                                 <div class="card-body">
+                                    <p id="kyc-queue-status" role="status" aria-live="polite"></p>
                                     <div class="admin-table-container">
                                         <table class="admin-table">
 <thead><tr><th>ผู้ยื่นคำขอ</th><th>เวลาส่ง</th><th>หลักฐาน</th><th>สถานะ</th><th>ดำเนินการ</th></tr></thead>

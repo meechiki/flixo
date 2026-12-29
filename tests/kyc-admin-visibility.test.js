@@ -7,6 +7,7 @@ const kyc = fs.readFileSync('kyc.js', 'utf8');
 const code = kyc.slice(kyc.indexOf('async function refreshKycStatus()'), kyc.indexOf('function applyRealKycStatus()'));
 const reviewCode = kyc.slice(kyc.indexOf('async function openKycReview('), kyc.indexOf('async function adminResolveKyc('));
 const queueCode = kyc.slice(kyc.indexOf('async function refreshKycQueue('), kyc.indexOf('function renderKycQueue('));
+const queueRenderCode = kyc.slice(kyc.indexOf('function renderKycQueue('), kyc.indexOf('function clearKycEvidence('));
 const resolveCode = kyc.slice(kyc.indexOf('async function adminResolveKyc('));
 
 function setup({ status = 'approved', claim = true, fail = false, activeTab = 'admin', initialAdmin = true, reviewOpen = false } = {}) {
@@ -150,7 +151,75 @@ test('late KYC queue response cannot restore private requests after admin access
     await loading;
     assert.equal(state.kycQueue.length, 0);
     assert.equal(kycState.cursor, null);
-    assert.equal(rendered, 0);
+    assert.equal(rendered, 1); // Only the initial loading render may run.
+});
+
+test('overlapping KYC queue requests keep the newest page and ignore an older failure', async () => {
+    const requests = [];
+    const loadingStates = [];
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, cursor: 'page-2', queueLoading: false };
+    const state = { kycQueue: [{ id: 'old-page' }] };
+    const context = vm.createContext({
+        kycState, state,
+        kycCall: (_, data) => new Promise((resolve, reject) => requests.push({ data, resolve, reject })),
+        renderAdminPanel() { loadingStates.push(kycState.queueLoading); }, kycError: () => 'โหลดไม่สำเร็จ'
+    });
+    vm.runInContext(queueCode, context);
+    const oldRequest = vm.runInContext('refreshKycQueue(true)', context);
+    const newRequest = vm.runInContext('refreshKycQueue()', context);
+    assert.equal(requests[0].data.cursor, 'page-2');
+    assert.equal(requests[1].data.cursor, null);
+    assert.deepEqual(loadingStates, [true, true]);
+    requests[1].resolve({ items: [{ id: 'latest' }], cursor: 'page-3' });
+    await newRequest;
+    requests[0].reject(new Error('late outage'));
+    await oldRequest;
+    assert.equal(state.kycQueue[0].id, 'latest');
+    assert.equal(kycState.cursor, 'page-3');
+    assert.equal(kycState.queueError, '');
+    assert.equal(kycState.queueLoading, false);
+    assert.deepEqual(loadingStates, [true, true, false]);
+});
+
+test('KYC queue failure clears stale pagination and reports an error for retry', async () => {
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, cursor: 'old-cursor' };
+    const state = { kycQueue: [{ id: 'old-request' }] };
+    const context = vm.createContext({
+        kycState, state, kycCall: async () => { throw new Error('offline'); },
+        renderAdminPanel() {}, kycError: () => 'โหลดคำขอไม่สำเร็จ กรุณารีเฟรช'
+    });
+    vm.runInContext(queueCode, context);
+    await vm.runInContext('refreshKycQueue(true)', context);
+    assert.equal(state.kycQueue.length, 0);
+    assert.equal(kycState.cursor, null);
+    assert.equal(kycState.queueLoading, false);
+    assert.match(kycState.queueError, /รีเฟรช/);
+});
+
+test('KYC queue shows loading and disables review, refresh and paging until the request settles', () => {
+    const rows = [];
+    const body = { replaceChildren() { rows.length = 0; }, insertRow() {
+        const cells = [];
+        const row = { cells, insertCell() { const cell = { append(button) { this.button = button; } }; cells.push(cell); return cell; } };
+        rows.push(row); return row;
+    } };
+    const elements = { 'admin-kyc-queue-tbody': body, 'kyc-queue-status': {}, 'kyc-queue-refresh': {}, 'kyc-queue-next': {} };
+    const kycState = { queueLoading: true, cursor: 'next-page' };
+    const context = vm.createContext({
+        kycState, state: { kycQueue: [{ id: 'r1', fullName: 'Test', submittedAt: 0 }] },
+        document: { getElementById: id => elements[id], createElement: () => ({}) }, openKycReview() {}
+    });
+    vm.runInContext(queueRenderCode, context);
+    vm.runInContext('renderKycQueue()', context);
+    assert.match(elements['kyc-queue-status'].textContent, /กำลังโหลด/);
+    assert.equal(elements['kyc-queue-refresh'].disabled, true);
+    assert.equal(elements['kyc-queue-next'].disabled, true);
+    assert.equal(rows[0].cells[4].button.disabled, true);
+    kycState.queueLoading = false;
+    vm.runInContext('renderKycQueue()', context);
+    assert.equal(elements['kyc-queue-refresh'].disabled, false);
+    assert.equal(elements['kyc-queue-next'].disabled, false);
+    assert.equal(rows[0].cells[4].button.disabled, false);
 });
 
 test('late KYC decision does not claim success after admin access is revoked', async () => {
