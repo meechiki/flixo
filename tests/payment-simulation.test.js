@@ -41,6 +41,7 @@ test('Firebase mode blocks both UI entry and direct simulation call without writ
 test('local prototype uses explicit simulated status and message', () => {
     const env = setup(false);
     vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    assert.equal(env.room.escrowAmount, 0, 'opening or cancelling the modal must not change the deal amount');
     vm.runInContext('simulateKycPaymentSuccess()', env.context);
     assert.equal(env.room.escrowStatus, 'held');
     assert.equal(env.room.escrowAmount, 500);
@@ -59,6 +60,18 @@ test('seller cannot start or complete buyer payment simulation', () => {
     vm.runInContext('simulateKycPaymentSuccess()', env.context);
     assert.equal(env.room.escrowStatus, 'none');
     assert.equal(env.room.messages.length, 0);
+});
+
+test('cancelling payment modal clears pending amount without changing deal', () => {
+    const env = setup(false);
+    const closeCode = app.slice(app.indexOf('function closeModal('), app.indexOf('/* ================= PDPA & TERMS WIZARD LOGIC'));
+    vm.runInContext(closeCode, env.context);
+    vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    vm.runInContext("closeModal('modal-qr-pay')", env.context);
+    assert.equal(env.room.escrowAmount, 0);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.equal(env.context.window.pendingPaymentAmount, null);
+    assert.equal(env.context.window.pendingPaymentRoomId, null);
 });
 
 test('old held room cannot trigger client-side automatic release', () => {
