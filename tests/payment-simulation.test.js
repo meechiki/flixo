@@ -7,7 +7,7 @@ const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function openPaymentQR('), app.indexOf('// Spec 1.3.1.10:'));
 
 function setup(firebaseEnabled) {
-    const room = { id: 'room-1', escrowStatus: 'none', escrowAmount: 0, messages: [] };
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', escrowAmount: 0, messages: [] };
     const notices = [];
     const elements = new Map();
     const el = id => {
@@ -17,7 +17,7 @@ function setup(firebaseEnabled) {
     let writes = 0;
     const context = vm.createContext({
         isFirebaseEnabled: firebaseEnabled,
-        state: { loggedInUser: { phone: '0811111111', kycStatus: 'verified' }, rooms: [room], activeRoomId: room.id },
+        state: { loggedInUser: { id: 'buyer', phone: '0811111111', kycStatus: 'verified' }, rooms: [room], activeRoomId: room.id },
         db: { collection() { writes++; throw Error('Firestore write forbidden'); } },
         window: {}, document: { getElementById: el },
         showToast: (...args) => notices.push(args), hasAdminUiAccess: () => false, closeModal() {}, updateViews() {}, getFormattedTime: () => 'now',
@@ -47,6 +47,18 @@ test('local prototype uses explicit simulated status and message', () => {
     assert.match(env.room.escrowMoneyState, /จำลอง/);
     assert.match(env.room.messages[0].text, /ไม่มีการชำระหรือกักเงินจริง/);
     assert.equal(env.writes(), 0);
+});
+
+test('seller cannot start or complete buyer payment simulation', () => {
+    const env = setup(false);
+    env.context.state.loggedInUser.id = 'seller';
+    vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    assert.equal(env.room.escrowAmount, 0);
+    env.context.window.pendingPaymentRoomId = 'room-1';
+    env.context.window.pendingPaymentAmount = 500;
+    vm.runInContext('simulateKycPaymentSuccess()', env.context);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.equal(env.room.messages.length, 0);
 });
 
 test('old held room cannot trigger client-side automatic release', () => {
