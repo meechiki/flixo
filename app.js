@@ -3083,12 +3083,11 @@ function simulateKycPaymentSuccess() {
         showToast('ไม่สามารถจำลองการชำระเงินในระบบที่เชื่อม Firebase', 'error');
         return;
     }
-    const roomId = window.pendingPaymentRoomId || state.activeRoomId;
+    const roomId = window.pendingPaymentRoomId;
+    const amount = window.pendingPaymentAmount;
+    if (!roomId || !Number.isFinite(amount) || amount <= 0) return;
     const activeRoom = state.rooms.find(r => r.id === roomId);
     if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'none') return;
-    
-    const amount = window.pendingPaymentAmount || activeRoom.escrowAmount || 0;
-    if (!Number.isFinite(amount) || amount <= 0) return;
     closeModal('modal-qr-pay');
     // Local prototype only: no provider payment or held funds.
     activeRoom.escrowStatus = 'held';
