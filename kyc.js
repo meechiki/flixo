@@ -317,6 +317,9 @@ function clearKycEvidence() {
     document.getElementById('kyc-evidence-id')?.replaceChildren();
     document.getElementById('kyc-evidence-name')?.replaceChildren();
     document.getElementById('kyc-reviewed').checked = false;
+    document.getElementById('kyc-reviewed-label').textContent = 'ฉันตรวจข้อมูลและหลักฐานครบแล้ว';
+    document.getElementById('kyc-approve-button').disabled = false;
+    kycState.evidenceIncomplete = false;
     document.getElementById('kyc-reject-reason').value = '';
     document.getElementById('kyc-review-error').textContent = '';
     document.getElementById('kyc-review-status').textContent = '';
@@ -343,12 +346,20 @@ async function openKycReview(id) {
     } catch (error) {
         if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && request === kycState.evidenceRequest && kycState.isAdmin) {
             clearKycEvidence();
-            showToast(kycError(error), 'error');
+            if (error.code === 'functions/failed-precondition' || error.code === 'failed-precondition') {
+                kycState.evidenceIncomplete = true;
+                kycState.requestId = id;
+                document.getElementById('kyc-reviewed-label').textContent = 'ฉันตรวจแล้วว่าหลักฐานไม่ครบ และจะขอให้ส่งใหม่';
+                document.getElementById('kyc-approve-button').disabled = true;
+                document.getElementById('kyc-review-error').textContent = 'หลักฐานไม่ครบ: อนุมัติไม่ได้ กรุณาระบุเหตุผลแล้วขอให้ส่งใหม่';
+                openModal('modal-kyc-review');
+            } else showToast(kycError(error), 'error');
         }
     }
 }
 async function adminResolveKyc(approve) {
     if (kycState.reviewBusy || !kycState.isAdmin || !kycState.requestId) return;
+    if (approve && kycState.evidenceIncomplete) return;
     const reviewed = document.getElementById('kyc-reviewed').checked;
     const reason = document.getElementById('kyc-reject-reason').value.trim();
     const errorBox = document.getElementById('kyc-review-error');
@@ -374,6 +385,7 @@ async function adminResolveKyc(approve) {
             kycState.reviewBusy = false;
             document.getElementById('kyc-review-status').textContent = '';
             document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
+            document.getElementById('kyc-approve-button').disabled = Boolean(kycState.evidenceIncomplete);
         }
     }
 }
