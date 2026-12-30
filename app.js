@@ -817,7 +817,13 @@ function requestOtp() {
     
     if (isFirebaseEnabled && auth) {
         const formattedPhone = '+66' + phone.replace(/^0/, '');
-        setupRecaptcha();
+        try { setupRecaptcha(); }
+        catch (error) {
+            recaptchaVerifier = null;
+            console.warn('reCAPTCHA setup failed:', error);
+            showToast('เริ่มการยืนยันความปลอดภัยไม่ได้ กรุณาลองขอ OTP ใหม่', 'error');
+            return;
+        }
         
         const btn = document.getElementById('btn-request-otp');
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง SMS...';
