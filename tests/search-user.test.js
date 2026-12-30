@@ -67,6 +67,20 @@ test('editing the query cancels an in-flight partner result and restores search'
     assert.equal(env.el('search-result-card').style.display, 'none');
 });
 
+test('repeated Enter during search does not start a duplicate partner query', async () => {
+    const env = setup();
+    let finish;
+    let queries = 0;
+    env.context.db = { collection: () => ({ doc: () => ({ get: () => { queries++; return new Promise(resolve => { finish = resolve; }); } }) }) };
+    env.el('search-user-id').value = '222222';
+    const first = vm.runInContext('searchUser()', env.context);
+    await vm.runInContext('searchUser()', env.context);
+    assert.equal(queries, 1);
+    finish({ exists: true, data: () => ({ id: '222-222', name: 'Partner' }) });
+    await first;
+    assert.equal(env.el('button').disabled, false);
+});
+
 test('signed-out Firebase account cannot query a partner from stale page state', async () => {
     const env = setup();
     env.context.auth.currentUser = null;
