@@ -70,3 +70,19 @@ test('expiry callback from an old reCAPTCHA cannot clear a newer verifier', () =
     assert.equal(context.recaptchaVerifier, verifiers[1]);
     assert.equal(verifiers[1].cleared, undefined);
 });
+
+test('reCAPTCHA setup failure keeps the OTP button usable and reports retry', () => {
+    const notices = [];
+    const fields = { 'login-phone': { value: '0812345678' }, 'btn-request-otp': { disabled: false, innerHTML: 'รับรหัส OTP' } };
+    const context = vm.createContext({
+        isFirebaseEnabled: true, checkPdpaConsentState: () => true,
+        document: { getElementById: id => fields[id] },
+        firebase: { auth: { RecaptchaVerifier: class { constructor() { throw Error('blocked'); } } } },
+        auth: { signInWithPhoneNumber() { throw Error('must not send SMS'); } },
+        showToast: message => notices.push(message), console: { warn() {} }, alert() {}, recaptchaVerifier: null
+    });
+    vm.runInContext(code, context);
+    assert.doesNotThrow(() => vm.runInContext('requestOtp()', context));
+    assert.equal(fields['btn-request-otp'].disabled, false);
+    assert.match(notices[0], /ลองขอ OTP ใหม่/);
+});
