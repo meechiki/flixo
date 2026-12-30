@@ -72,6 +72,9 @@ test('cancelling payment modal clears pending amount without changing deal', () 
     assert.equal(env.room.escrowStatus, 'none');
     assert.equal(env.context.window.pendingPaymentAmount, null);
     assert.equal(env.context.window.pendingPaymentRoomId, null);
+    vm.runInContext('simulateKycPaymentSuccess()', env.context);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.equal(env.room.messages.length, 0);
 });
 
 test('old held room cannot trigger client-side automatic release', () => {
