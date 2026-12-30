@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function setupRecaptcha()'), app.indexOf('function verifyOtp()'));
 const verifyCode = app.slice(app.indexOf('function verifyOtp()'), app.indexOf('function goBackToPhone()'));
+const backCode = app.slice(app.indexOf('function goBackToPhone()'), app.indexOf('function claimActiveSession('));
 
 test('failed SMS request clears reCAPTCHA before a retry', async () => {
     const verifiers = [];
@@ -127,4 +128,22 @@ test('repeated OTP confirmation while pending calls Firebase once', async () => 
     reject(new Error('wrong code'));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(fields['btn-verify-otp'].disabled, false);
+});
+
+test('changing phone waits for pending OTP confirmation', () => {
+    const notices = [];
+    let cleared = 0;
+    const fields = { 'btn-verify-otp': { disabled: true }, 'otp-single-input': { value: '123456' } };
+    const context = vm.createContext({
+        isFirebaseEnabled: true,
+        confirmationResult: { confirm() {} },
+        recaptchaVerifier: { clear() { cleared++; } },
+        document: { getElementById: id => fields[id] },
+        showToast: message => notices.push(message)
+    });
+    vm.runInContext(backCode, context);
+    vm.runInContext('goBackToPhone()', context);
+    assert.equal(cleared, 0);
+    assert.equal(fields['otp-single-input'].value, '123456');
+    assert.match(notices[0], /รอผล/);
 });
