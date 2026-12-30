@@ -27,7 +27,7 @@ function setup() {
   const tx = { get: async r => snapshot(r.path), set: (r, d) => rows.set(r.path, d), create: (r, d) => { if (rows.has(r.path)) throw Error('exists'); rows.set(r.path, d); }, update: (r, d) => rows.set(r.path, { ...rows.get(r.path), ...d }) };
   const db = { doc: ref, collection: name => ({ doc: () => ref(name + '/r' + (++sequence)), add: async data => rows.set(name + '/r' + (++sequence), data) }), runTransaction: async fn => fn(tx) };
   class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
-  const file = path => ({ save: async b => files.set(path, b), delete: async () => files.delete(path), download: async () => [files.get(path)] });
+  const file = path => ({ save: async b => files.set(path, b), delete: async () => files.delete(path), download: async () => [files.get(path)], exists: async () => [files.has(path)] });
   const image = () => ({ metadata: async () => ({ format: 'jpeg', width: 1200, height: 800 }), rotate() { return this; }, resize() { return this; }, jpeg() { return this; }, toBuffer: async () => Buffer.from('test-image') });
   const mocks = { 'firebase-functions/v2/https': { onCall: (_, fn) => fn, HttpsError }, 'firebase-functions/v2/scheduler': { onSchedule: (_, fn) => fn }, 'firebase-admin/app': { initializeApp: () => ({}) }, 'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ toMillis: () => Date.now() }) } }, 'firebase-admin/storage': { getStorage: () => ({ bucket: () => ({ file }) }) }, sharp: image, './validation': require('./validation') };
   const context = { exports: {}, require: name => mocks[name], process: { env: { KYC_ENABLED: 'true', KYC_BUCKET: 'private-test-bucket' } }, Buffer, Date };
@@ -77,6 +77,16 @@ test('reviewer cannot load or approve a request with missing or redirected evide
     await assert.rejects(s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'approved', reviewed: true } }), e => e.code === 'failed-precondition');
     assert.equal(s.rows.get('statuses/owner-uid').status, 'pending');
   }
+});
+test('reviewer cannot approve after a stored evidence image disappears', async () => {
+  const s = setup();
+  const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
+  const record = s.rows.get(`requests/${requestId}`);
+  s.files.delete(record.paths[1]);
+  await assert.rejects(s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'approved', reviewed: true } }), e => e.code === 'failed-precondition');
+  assert.equal(s.rows.get('statuses/owner-uid').status, 'pending');
+  await s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'rejected', reason: 'ภาพหลักฐานไม่ครบ', reviewed: true } });
+  assert.equal(s.rows.get('statuses/owner-uid').status, 'rejected');
 });
 test('rejected applicant sees reason and can resubmit', async () => {
   const s = setup(); const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
