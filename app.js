@@ -816,6 +816,8 @@ function requestOtp() {
     }
     
     if (isFirebaseEnabled && auth) {
+        const btn = document.getElementById('btn-request-otp');
+        if (btn.disabled) return;
         const formattedPhone = '+66' + phone.replace(/^0/, '');
         try { setupRecaptcha(); }
         catch (error) {
@@ -825,7 +827,6 @@ function requestOtp() {
             return;
         }
         
-        const btn = document.getElementById('btn-request-otp');
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่ง SMS...';
         btn.disabled = true;
         
