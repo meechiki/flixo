@@ -28,3 +28,30 @@ test('failed SMS request clears reCAPTCHA before a retry', async () => {
     assert.equal(verifiers.length, 2);
     assert.notEqual(requests[0], requests[1]);
 });
+
+test('SMS result for an edited phone cannot open the OTP step', async () => {
+    let finish;
+    const notices = [];
+    const verifiers = [];
+    const fields = {
+        'login-phone': { value: '0812345678' },
+        'btn-request-otp': { disabled: false, innerHTML: '' },
+        'login-step-phone': { classList: { remove() { throw Error('old SMS must not advance'); } } },
+        'login-step-otp': { classList: { add() { throw Error('old SMS must not advance'); } } }
+    };
+    const context = vm.createContext({
+        isFirebaseEnabled: true, checkPdpaConsentState: () => true,
+        document: { getElementById: id => fields[id] },
+        firebase: { auth: { RecaptchaVerifier: class { constructor() { verifiers.push(this); } clear() { this.cleared = true; } } } },
+        auth: { signInWithPhoneNumber: () => new Promise(resolve => { finish = resolve; }) },
+        showToast: message => notices.push(message), console: { warn() {} }, alert() {}, recaptchaVerifier: null
+    });
+    vm.runInContext(code, context);
+    vm.runInContext('requestOtp()', context);
+    fields['login-phone'].value = '0899999999';
+    finish({ confirm() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(verifiers[0].cleared, true);
+    assert.equal(fields['btn-request-otp'].disabled, false);
+    assert.match(notices[0], /เบอร์โทรเปลี่ยน/);
+});
