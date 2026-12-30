@@ -1376,7 +1376,7 @@ function setSearchUserStatus(message, error = false) {
 
 async function searchUser() {
     const rawInput = document.getElementById('search-user-id').value.trim();
-    if (searchUserPending?.query === rawInput && searchUserPending.user === state.loggedInUser) return;
+    if (searchUserPending?.query === rawInput && searchUserPending.user === state.loggedInUser && searchUserPending.request === searchUserRequest) return;
     const request = ++searchUserRequest;
     const sessionUser = state.loggedInUser;
     state.searchResult = null;
