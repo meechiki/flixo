@@ -926,7 +926,12 @@ function verifyOtp() {
 }
 
 function goBackToPhone() {
+    if (isFirebaseEnabled && document.getElementById('btn-verify-otp')?.disabled) {
+        showToast('กำลังตรวจรหัส OTP กรุณารอผลก่อนเปลี่ยนเบอร์', 'info');
+        return;
+    }
     confirmationResult = null;
+    try { recaptchaVerifier?.clear(); } catch (_) {}
     recaptchaVerifier = null;
     const otpInput = document.getElementById('otp-single-input');
     if (otpInput) otpInput.value = '';
