@@ -822,6 +822,14 @@ function requestOtp() {
         
         auth.signInWithPhoneNumber(formattedPhone, recaptchaVerifier)
             .then(result => {
+                if (document.getElementById('login-phone').value.trim() !== phone) {
+                    try { recaptchaVerifier?.clear(); } catch (_) {}
+                    recaptchaVerifier = null;
+                    btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> รับรหัส OTP';
+                    btn.disabled = false;
+                    showToast('เบอร์โทรเปลี่ยนแล้ว กรุณาขอ OTP สำหรับเบอร์ปัจจุบันอีกครั้ง', 'warning');
+                    return;
+                }
                 confirmationResult = result;
                 document.getElementById('otp-phone-display').innerText = formatPhoneNumber(phone);
                 document.getElementById('login-step-phone').classList.remove('active');
