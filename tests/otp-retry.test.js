@@ -147,3 +147,29 @@ test('changing phone waits for pending OTP confirmation', () => {
     assert.equal(fields['otp-single-input'].value, '123456');
     assert.match(notices[0], /รอผล/);
 });
+
+test('expired OTP returns to phone entry so a new code can be requested', async () => {
+    const notices = [];
+    const steps = { phone: false, otp: true };
+    const fields = {
+        'otp-single-input': { value: '123456', focus() {} },
+        'login-phone': { value: '0812345678' },
+        'btn-verify-otp': { disabled: false, innerHTML: '' },
+        'login-step-phone': { classList: { add() { steps.phone = true; } } },
+        'login-step-otp': { classList: { remove() { steps.otp = false; } } }
+    };
+    const context = vm.createContext({
+        isFirebaseEnabled: true, auth: {},
+        confirmationResult: { confirm: async () => { const error = new Error('expired'); error.code = 'auth/code-expired'; throw error; } },
+        recaptchaVerifier: { clear() {} },
+        document: { getElementById: id => fields[id] },
+        showToast: message => notices.push(message), alert() { throw Error('should show retry path'); }, console: { error() {} }
+    });
+    vm.runInContext(verifyCode + backCode, context);
+    vm.runInContext('verifyOtp()', context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(steps.phone, true);
+    assert.equal(steps.otp, false);
+    assert.equal(context.confirmationResult, null);
+    assert.match(notices[0], /ขอรหัสใหม่/);
+});
