@@ -159,12 +159,34 @@ for (const images of [null, ['data:image/jpeg;base64,dGVzdA=='], ['data:image/jp
     assert.equal(el('kyc-evidence-name').textContent, '');
 });
 
+test('missing stored evidence opens a reject-only admin review', async () => {
+    const fields = new Map();
+    const el = id => {
+        if (!fields.has(id)) fields.set(id, { textContent: '', value: '', checked: false, disabled: false, replaceChildren() {}, removeAttribute() {} });
+        return fields.get(id);
+    };
+    const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: null };
+    let opened = 0;
+    const context = vm.createContext({
+        kycState, document: { getElementById: el, querySelectorAll: () => [] },
+        kycCall: async () => { const error = new Error('missing file'); error.code = 'functions/failed-precondition'; throw error; },
+        openModal() { opened++; }, showToast() {}, kycError: () => 'หลักฐานไม่ครบ'
+    });
+    vm.runInContext(clearReviewCode, context);
+    await vm.runInContext("openKycReview('request-1')", context);
+    assert.equal(opened, 1);
+    assert.equal(kycState.requestId, 'request-1');
+    assert.equal(kycState.evidenceIncomplete, true);
+    assert.equal(el('kyc-approve-button').disabled, true);
+    assert.match(el('kyc-review-error').textContent, /อนุมัติไม่ได้/);
+});
+
 test('closing KYC review clears private images and identity fields from the DOM', () => {
     const kycState = { requestId: 'request-1', evidenceRequest: 1 };
     const modal = { style: { display: 'flex' } };
     const images = [{ src: 'private-card', removeAttribute(name) { if (name === 'src') this.src = ''; } }];
     const identity = [{ textContent: 'Private Name', replaceChildren() { this.textContent = ''; } }, { textContent: '1234567890123', replaceChildren() { this.textContent = ''; } }];
-    const fields = { 'kyc-evidence-name': identity[0], 'kyc-evidence-id': identity[1], 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: 'private reason' }, 'kyc-review-error': { textContent: 'private error' }, 'kyc-review-status': { textContent: 'saving' }, 'modal-kyc-review': modal };
+    const fields = { 'kyc-evidence-name': identity[0], 'kyc-evidence-id': identity[1], 'kyc-reviewed': { checked: true }, 'kyc-reviewed-label': { textContent: '' }, 'kyc-approve-button': { disabled: true }, 'kyc-reject-reason': { value: 'private reason' }, 'kyc-review-error': { textContent: 'private error' }, 'kyc-review-status': { textContent: 'saving' }, 'modal-kyc-review': modal };
     const context = vm.createContext({
         kycState, document: {
             getElementById: id => fields[id],
@@ -391,7 +413,7 @@ test('KYC decision shows saving state and keeps a valid rejection reason', async
     let finish;
     let payload;
     const buttons = [{ disabled: false }];
-    const fields = { 'kyc-reviewed': { checked: true }, 'kyc-reject-reason': { value: ' ภาพบัตรไม่ชัดเจน ' }, 'kyc-review-error': { textContent: 'old error' }, 'kyc-review-status': { textContent: '' } };
+    const fields = { 'kyc-reviewed': { checked: true }, 'kyc-approve-button': { disabled: false }, 'kyc-reject-reason': { value: ' ภาพบัตรไม่ชัดเจน ' }, 'kyc-review-error': { textContent: 'old error' }, 'kyc-review-status': { textContent: '' } };
     const kycState = { generation: 0, reviewGeneration: 0, isAdmin: true, requestId: 'request-1', reviewBusy: false };
     const context = vm.createContext({
         kycState, document: { getElementById: id => fields[id], querySelectorAll: () => buttons },
