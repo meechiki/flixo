@@ -81,6 +81,25 @@ test('repeated Enter during search does not start a duplicate partner query', as
     assert.equal(env.el('button').disabled, false);
 });
 
+test('editing away and back permits a fresh query while an old query is pending', async () => {
+    const env = setup();
+    const pending = [];
+    env.context.db = { collection: () => ({ doc: () => ({ get: () => new Promise(resolve => pending.push(resolve)) }) }) };
+    env.el('search-user-id').value = '222222';
+    const oldSearch = vm.runInContext('searchUser()', env.context);
+    env.el('search-user-id').value = '333333';
+    env.el('search-user-id').on_input();
+    env.el('search-user-id').value = '222222';
+    env.el('search-user-id').on_input();
+    const newSearch = vm.runInContext('searchUser()', env.context);
+    assert.equal(pending.length, 2);
+    pending[1]({ exists: true, data: () => ({ id: '222-222', name: 'Current' }) });
+    await newSearch;
+    pending[0]({ exists: true, data: () => ({ id: '222-222', name: 'Stale' }) });
+    await oldSearch;
+    assert.equal(env.context.state.searchResult.name, 'Current');
+});
+
 test('signed-out Firebase account cannot query a partner from stale page state', async () => {
     const env = setup();
     env.context.auth.currentUser = null;
