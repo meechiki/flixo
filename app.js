@@ -887,6 +887,7 @@ function verifyOtp() {
     
     if (isFirebaseEnabled && auth && confirmationResult) {
         const btn = document.getElementById('btn-verify-otp');
+        if (btn.disabled) return;
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังยืนยัน...';
         btn.disabled = true;
         
