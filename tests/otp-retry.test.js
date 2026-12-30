@@ -55,3 +55,18 @@ test('SMS result for an edited phone cannot open the OTP step', async () => {
     assert.equal(fields['btn-request-otp'].disabled, false);
     assert.match(notices[0], /เบอร์โทรเปลี่ยน/);
 });
+
+test('expiry callback from an old reCAPTCHA cannot clear a newer verifier', () => {
+    const verifiers = [];
+    const context = vm.createContext({
+        auth: {}, recaptchaVerifier: null, console: { log() {} },
+        firebase: { auth: { RecaptchaVerifier: class { constructor(_, options) { this.options = options; verifiers.push(this); } clear() { this.cleared = true; } } } }
+    });
+    vm.runInContext(code, context);
+    vm.runInContext('setupRecaptcha()', context);
+    context.recaptchaVerifier = null;
+    vm.runInContext('setupRecaptcha()', context);
+    verifiers[0].options['expired-callback']();
+    assert.equal(context.recaptchaVerifier, verifiers[1]);
+    assert.equal(verifiers[1].cleared, undefined);
+});
