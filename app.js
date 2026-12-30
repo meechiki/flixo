@@ -795,7 +795,10 @@ function setupRecaptcha() {
     recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
         size: 'invisible',
         callback: () => { console.log("✓ reCAPTCHA passed"); },
-        'expired-callback': () => { recaptchaVerifier = null; }
+        'expired-callback': () => {
+            try { recaptchaVerifier?.clear(); } catch (_) {}
+            recaptchaVerifier = null;
+        }
     });
 }
 
@@ -830,6 +833,7 @@ function requestOtp() {
             .catch(err => {
                 btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> รับรหัส OTP';
                 btn.disabled = false;
+                try { recaptchaVerifier?.clear(); } catch (_) {}
                 recaptchaVerifier = null;
                 console.warn('Firebase SMS auth error:', err);
                 showToast('ส่ง OTP ไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
