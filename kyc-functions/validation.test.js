@@ -67,6 +67,17 @@ test('only a different privileged reviewer may approve, and replay is refused', 
   assert.equal(s.rows.get('statuses/owner-uid').status, 'approved');
   await assert.rejects(s.api.kycResolve({ auth: s.admin, data }), e => e.code === 'failed-precondition');
 });
+test('reviewer cannot load or approve a request with missing or redirected evidence paths', async () => {
+  const s = setup();
+  const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
+  const record = s.rows.get(`requests/${requestId}`);
+  for (const paths of [[record.paths[0]], [record.paths[0], 'evidence/other/request/selfie.jpg']]) {
+    s.rows.set(`requests/${requestId}`, { ...record, paths });
+    await assert.rejects(s.api.kycEvidence({ auth: s.admin, data: { requestId } }), e => e.code === 'failed-precondition');
+    await assert.rejects(s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'approved', reviewed: true } }), e => e.code === 'failed-precondition');
+    assert.equal(s.rows.get('statuses/owner-uid').status, 'pending');
+  }
+});
 test('rejected applicant sees reason and can resubmit', async () => {
   const s = setup(); const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
   await s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'rejected', reviewed: true, reason: 'Image unreadable' } });
