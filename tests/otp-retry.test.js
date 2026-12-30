@@ -86,3 +86,22 @@ test('reCAPTCHA setup failure keeps the OTP button usable and reports retry', ()
     assert.equal(fields['btn-request-otp'].disabled, false);
     assert.match(notices[0], /ลองขอ OTP ใหม่/);
 });
+
+test('repeated OTP request while SMS is pending sends only once', async () => {
+    let reject;
+    let sends = 0;
+    const fields = { 'login-phone': { value: '0812345678' }, 'btn-request-otp': { disabled: false, innerHTML: '' } };
+    const context = vm.createContext({
+        isFirebaseEnabled: true, checkPdpaConsentState: () => true,
+        document: { getElementById: id => fields[id] },
+        firebase: { auth: { RecaptchaVerifier: class { clear() {} } } },
+        auth: { signInWithPhoneNumber: () => { sends++; return new Promise((_, rejectRequest) => { reject = rejectRequest; }); } },
+        showToast() {}, console: { warn() {} }, alert() {}, recaptchaVerifier: null
+    });
+    vm.runInContext(code, context);
+    vm.runInContext('requestOtp(); requestOtp()', context);
+    assert.equal(sends, 1);
+    reject(new Error('offline'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fields['btn-request-otp'].disabled, false);
+});
