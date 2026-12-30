@@ -103,10 +103,17 @@ exports.kycResolve = onCall(opts, async request => {
   const d = request.data || {};
   if (!validDecision(d) || d.reviewed !== true) throw new HttpsError('invalid-argument', 'ตรวจสอบหลักฐานและระบุเหตุผลเมื่อปฏิเสธ');
   const ref = database.doc(`requests/${d.requestId}`);
+  const evidence = (await ref.get()).data();
+  if (!evidence || evidence.status !== 'pending') throw new HttpsError('failed-precondition', 'คำขอนี้ได้รับการตัดสินแล้ว');
+  if (d.decision === 'approved') {
+    if (!hasExpectedEvidence(evidence, d.requestId)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
+    const exists = await Promise.all(evidence.paths.map(path => bucket().file(path).exists()));
+    if (exists.some(([present]) => !present)) throw new HttpsError('failed-precondition', 'ไฟล์หลักฐานยืนยันตัวตนไม่ครบ');
+  }
   await database.runTransaction(async tx => {
     const record = (await tx.get(ref)).data();
     if (!record || record.status !== 'pending') throw new HttpsError('failed-precondition', 'คำขอนี้ได้รับการตัดสินแล้ว');
-    if (!hasExpectedEvidence(record, d.requestId)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
+    if (d.decision === 'approved' && !hasExpectedEvidence(record, d.requestId)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
     if (record.uid === reviewer) throw new HttpsError('permission-denied', 'ไม่สามารถตรวจคำขอของตนเอง');
     const reason = d.decision === 'rejected' ? d.reason.trim() : '';
     tx.update(ref, { status: d.decision, reason, reviewer, reviewedAt: FieldValue.serverTimestamp() });
