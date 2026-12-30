@@ -93,6 +93,8 @@ exports.kycEvidence = onCall(opts, async request => {
   const d = (await ref.get()).data();
   if (!d || d.status !== 'pending') throw new HttpsError('not-found', 'ไม่มีคำขอรอตรวจ');
   if (!hasExpectedEvidence(d, id)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
+  const exists = await Promise.all(d.paths.map(path => bucket().file(path).exists()));
+  if (exists.some(([present]) => !present)) throw new HttpsError('failed-precondition', 'ไฟล์หลักฐานยืนยันตัวตนไม่ครบ');
   const images = [];
   for (const path of d.paths) images.push('data:image/jpeg;base64,' + (await bucket().file(path).download())[0].toString('base64'));
   await database.collection('audit').add({ action: 'view', requestId: id, reviewer, at: FieldValue.serverTimestamp() });
