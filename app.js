@@ -810,8 +810,8 @@ function requestOtp() {
     const input = document.getElementById('login-phone');
     const phone = input.value.trim();
     
-    if (phone.length < 9 || isNaN(phone)) {
-        alert('กรุณากรอกเบอร์โทรศัพท์ 9-10 หลักให้ถูกต้อง');
+    if (!/^0\d{9}$/.test(phone)) {
+        alert('กรุณากรอกเบอร์โทรศัพท์มือถือ 10 หลัก เริ่มด้วย 0');
         return;
     }
     
