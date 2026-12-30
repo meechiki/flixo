@@ -3073,8 +3073,6 @@ function openPaymentQR(roomId, amount) {
     window.pendingPaymentAmount = amount;
     window.pendingPaymentRoomId = roomId;
 
-    targetRoom.escrowAmount = amount;
-    
     document.getElementById('qr-pay-amount').innerText = `฿${amount.toLocaleString()}`;
     document.getElementById('qr-ref1').innerText = 'SE-' + Math.floor(100000 + Math.random() * 900000);
     document.getElementById('modal-qr-pay').style.display = 'flex';
@@ -4607,6 +4605,10 @@ function openModal(modalId) {
 function closeModal(modalId) {
     const el = document.getElementById(modalId);
     if (el) el.style.display = 'none';
+    if (modalId === 'modal-qr-pay') {
+        window.pendingPaymentRoomId = null;
+        window.pendingPaymentAmount = null;
+    }
     if (modalId === 'modal-kyc-review') clearKycEvidence();
 }
 
