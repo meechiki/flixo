@@ -3057,6 +3057,11 @@ function openPaymentQR(roomId, amount) {
         showToast('ยังไม่เปิดรับชำระเงินจริง: ต้องตรวจสถานะจากผู้ให้บริการก่อน', 'warning');
         return;
     }
+    const targetRoom = state.rooms.find(r => r.id === roomId);
+    if (!targetRoom || state.activeRoomId !== roomId || targetRoom.buyerId !== state.loggedInUser?.id || targetRoom.escrowStatus !== 'none' || !Number.isFinite(amount) || amount <= 0) {
+        showToast('เปิดขั้นตอนชำระเงินจำลองไม่ได้ กรุณาตรวจสอบดีลและบทบาทผู้ซื้อ', 'warning');
+        return;
+    }
     // MANDATORY KYC VERIFICATION: Everyone must verify KYC except Admins (0830158022 or 0831058022)
     const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
@@ -3068,10 +3073,7 @@ function openPaymentQR(roomId, amount) {
     window.pendingPaymentAmount = amount;
     window.pendingPaymentRoomId = roomId;
 
-    const targetRoom = state.rooms.find(r => r.id === roomId);
-    if (targetRoom) {
-        targetRoom.escrowAmount = amount;
-    }
+    targetRoom.escrowAmount = amount;
     
     document.getElementById('qr-pay-amount').innerText = `฿${amount.toLocaleString()}`;
     document.getElementById('qr-ref1').innerText = 'SE-' + Math.floor(100000 + Math.random() * 900000);
@@ -3085,9 +3087,10 @@ function simulateKycPaymentSuccess() {
     }
     const roomId = window.pendingPaymentRoomId || state.activeRoomId;
     const activeRoom = state.rooms.find(r => r.id === roomId);
-    if (!activeRoom) return;
+    if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'none') return;
     
     const amount = window.pendingPaymentAmount || activeRoom.escrowAmount || 0;
+    if (!Number.isFinite(amount) || amount <= 0) return;
     closeModal('modal-qr-pay');
     // Local prototype only: no provider payment or held funds.
     activeRoom.escrowStatus = 'held';
