@@ -792,14 +792,17 @@ function forceLocalAdminLogin() {
 function setupRecaptcha() {
     if (!auth) return;
     if (recaptchaVerifier) return;
-    recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
+    let verifier;
+    verifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
         size: 'invisible',
         callback: () => { console.log("✓ reCAPTCHA passed"); },
         'expired-callback': () => {
-            try { recaptchaVerifier?.clear(); } catch (_) {}
+            if (recaptchaVerifier !== verifier) return;
+            try { verifier.clear(); } catch (_) {}
             recaptchaVerifier = null;
         }
     });
+    recaptchaVerifier = verifier;
 }
 
 function requestOtp() {
