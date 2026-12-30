@@ -173,3 +173,20 @@ test('expired OTP returns to phone entry so a new code can be requested', async 
     assert.equal(context.confirmationResult, null);
     assert.match(notices[0], /ขอรหัสใหม่/);
 });
+
+test('OTP request rejects a short or nonzero-leading phone before Firebase', () => {
+    const warnings = [];
+    const fields = { 'login-phone': { value: '812345678' } };
+    const context = vm.createContext({
+        isFirebaseEnabled: true, auth: { signInWithPhoneNumber() { throw Error('must not send'); } },
+        checkPdpaConsentState: () => true,
+        document: { getElementById: id => fields[id] },
+        alert: message => warnings.push(message)
+    });
+    vm.runInContext(code, context);
+    vm.runInContext('requestOtp()', context);
+    fields['login-phone'].value = '1234567890';
+    vm.runInContext('requestOtp()', context);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0], /10 หลัก/);
+});
