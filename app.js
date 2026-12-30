@@ -1365,6 +1365,7 @@ function handleSearchKeypress(event) {
 }
 
 let searchUserRequest = 0;
+let searchUserPending = null;
 function setSearchUserStatus(message, error = false) {
     const status = document.getElementById('search-user-status');
     if (status) {
@@ -1375,6 +1376,7 @@ function setSearchUserStatus(message, error = false) {
 
 async function searchUser() {
     const rawInput = document.getElementById('search-user-id').value.trim();
+    if (searchUserPending?.query === rawInput && searchUserPending.user === state.loggedInUser) return;
     const request = ++searchUserRequest;
     const sessionUser = state.loggedInUser;
     state.searchResult = null;
@@ -1401,6 +1403,7 @@ async function searchUser() {
     }
 
     const btnSearch = document.querySelector('.search-input-wrapper button');
+    searchUserPending = { query: rawInput, user: sessionUser, request };
     setSearchUserStatus('กำลังค้นหาคู่ค้า…');
     if (btnSearch) {
         btnSearch.disabled = true;
@@ -1466,6 +1469,7 @@ async function searchUser() {
         console.error("Search error:", err);
         if (request === searchUserRequest && state.loggedInUser === sessionUser) setSearchUserStatus('ค้นหาไม่สำเร็จ กรุณาลองอีกครั้ง', true);
     } finally {
+        if (searchUserPending?.request === request) searchUserPending = null;
         if (btnSearch && request === searchUserRequest) {
             btnSearch.disabled = false;
             btnSearch.innerHTML = 'ค้นหา';
