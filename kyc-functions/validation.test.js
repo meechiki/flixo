@@ -83,6 +83,7 @@ test('reviewer cannot approve after a stored evidence image disappears', async (
   const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
   const record = s.rows.get(`requests/${requestId}`);
   s.files.delete(record.paths[1]);
+  await assert.rejects(s.api.kycEvidence({ auth: s.admin, data: { requestId } }), e => e.code === 'failed-precondition');
   await assert.rejects(s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'approved', reviewed: true } }), e => e.code === 'failed-precondition');
   assert.equal(s.rows.get('statuses/owner-uid').status, 'pending');
   await s.api.kycResolve({ auth: s.admin, data: { requestId, decision: 'rejected', reason: 'ภาพหลักฐานไม่ครบ', reviewed: true } });
