@@ -904,8 +904,12 @@ function verifyOtp() {
                 btn.disabled = false;
                 console.error("OTP verify error:", err);
                 
+                if (err.code === 'auth/code-expired') {
+                    goBackToPhone();
+                    showToast('OTP หมดอายุแล้ว กรุณาขอรหัสใหม่', 'warning');
+                    return;
+                }
                 let msg = 'รหัส OTP ไม่ถูกต้อง';
-                if (err.code === 'auth/code-expired') msg = 'รหัส OTP หมดอายุแล้ว กรุณากดขอรหัสใหม่';
                 if (err.code === 'auth/invalid-verification-code') msg = 'รหัส OTP ไม่ถูกต้อง กรุณาลองใหม่';
                 alert('❌ ' + msg);
                 if (otpInput) { otpInput.value = ''; otpInput.focus(); }
