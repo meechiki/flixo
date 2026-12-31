@@ -2572,7 +2572,7 @@ function renderActiveChatMessagesUI() {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ไม่ใช่ข้อความจากผู้ขาย กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
-            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
+            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || typeof prop.category !== 'string' || !prop.category.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ข้อมูลไม่ครบ กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
@@ -4470,6 +4470,7 @@ function isActionablePendingProposal(message, sellerId) {
     return message?.sender === sellerId && message.isProposal && !prop?.rejected &&
         typeof prop?.name === 'string' && !!prop.name.trim() &&
         typeof prop.desc === 'string' && !!prop.desc.trim() &&
+        typeof prop.category === 'string' && !!prop.category.trim() &&
         Number.isFinite(Number(prop.price)) && Number(prop.price) > 0;
 }
 
