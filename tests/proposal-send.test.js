@@ -89,6 +89,13 @@ test('seller cannot send an offer missing product details', async () => {
     assert.equal(env.el('prop-desc').value, '   ');
 });
 
+test('buyer-authored fake proposal does not block the real seller form', async () => {
+    const env = setup();
+    env.state.activeRoomMessages = [{ sender: 'buyer', isProposal: true, proposal: { name: 'fake', price: 50 } }];
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 1);
+});
+
 test('finishing an earlier room send does not clear the current room form', async () => {
     const env = setup({ deferred: true });
     const sending = vm.runInContext('sendProductProposal()', env.context);
