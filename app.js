@@ -4316,6 +4316,10 @@ let proposalRejectingKey = null;
 async function rejectProposal(roomId, msgTimestamp) {
     const room = state.rooms.find(r => r.id === roomId);
     if (!room || roomId !== state.activeRoomId || room.buyerId !== state.loggedInUser?.id) return;
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนปฏิเสธข้อเสนอ', 'error');
+        return;
+    }
     if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
         showToast('รอโหลดประวัติข้อเสนอให้สำเร็จก่อนปฏิเสธ กรุณาลองใหม่ในแชท', 'error');
         return;
