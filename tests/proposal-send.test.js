@@ -123,6 +123,15 @@ test('seller proposal without timestamp does not lock the corrected offer', asyn
     assert.equal(env.calls.commit, 1);
 });
 
+test('old seller proposal without a product photo does not lock a corrected offer', async () => {
+    const env = setup();
+    env.state.activeRoomMessages = [{ sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', category: 'other', price: 50 } }];
+    vm.runInContext('updateProposalUI()', env.context);
+    assert.equal(env.button.disabled, false);
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 1);
+});
+
 test('finishing an earlier room send does not clear the current room form', async () => {
     const env = setup({ deferred: true });
     const sending = vm.runInContext('sendProductProposal()', env.context);
