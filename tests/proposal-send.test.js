@@ -105,6 +105,15 @@ test('incomplete old seller proposal lets seller send a corrected offer', async 
     assert.equal(env.calls.commit, 1);
 });
 
+test('seller proposal without a category does not lock the corrected offer', async () => {
+    const env = setup();
+    env.state.activeRoomMessages = [{ sender: 'seller', isProposal: true, proposal: { name: 'สินค้า', desc: 'รายละเอียด', price: 50 } }];
+    vm.runInContext('updateProposalUI()', env.context);
+    assert.equal(env.button.disabled, false);
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 1);
+});
+
 test('finishing an earlier room send does not clear the current room form', async () => {
     const env = setup({ deferred: true });
     const sending = vm.runInContext('sendProductProposal()', env.context);
