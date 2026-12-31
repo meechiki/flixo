@@ -59,6 +59,12 @@ for (const role of ['buyer', 'seller']) test(`${role}: malformed proposal keeps 
     assert.doesNotMatch(html, /onclick="openPaymentQR/);
 });
 
+for (const role of ['buyer', 'seller']) test(`${role}: invalid message entry shows retry hint instead of breaking chat`, () => {
+    const html = setup(role, null);
+    assert.match(html, /ข้อความนี้แสดงผลไม่ได้/);
+    assert.match(html, /ลองโหลดแชทใหม่/);
+});
+
 test('loading and failed chat states explain what happened and offer retry', () => {
     assert.match(setup('buyer', { text: 'old private message' }, 'loading'), /กำลังโหลดข้อความ/);
     const failed = setup('seller', { text: 'old private message' }, 'error');
