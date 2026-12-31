@@ -71,6 +71,12 @@ for (const role of ['buyer', 'seller']) test(`${role}: proposal without category
     assert.doesNotMatch(html, /onclick="openPaymentQR/);
 });
 
+for (const role of ['buyer', 'seller']) test(`${role}: proposal without a usable timestamp cannot show a broken reject action`, () => {
+    const html = setup(role, { sender: 'seller', isProposal: true, proposal: { name: 'สินค้า', price: 50, desc: 'รายละเอียด', category: 'other' } });
+    assert.match(html, /ใบเสนอราคานี้ข้อมูลไม่ครบ/);
+    assert.doesNotMatch(html, /rejectProposal/);
+});
+
 for (const role of ['buyer', 'seller']) test(`${role}: buyer-authored proposal cannot show payment action`, () => {
     const html = setup(role, { sender: 'buyer', isProposal: true, proposal: { name: 'สินค้า', desc: 'รายละเอียด', price: 50 } });
     assert.match(html, /ไม่ใช่ข้อความจากผู้ขาย/);
