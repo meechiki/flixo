@@ -2870,7 +2870,10 @@ async function sendDealMessage() {
         const visibleRoom = state.rooms.find(r => r.id === state.activeRoomId);
         if (visibleRoom && state.loggedInUser) applyChatComposerState(visibleRoom, state.loggedInUser.id);
         if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser) {
-            if (sendFailed && status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';
+            if (sendFailed) {
+                if (status) status.textContent = 'ส่งไม่สำเร็จ ข้อความและรูปยังอยู่ กดส่งอีกครั้ง';
+                showToast('ส่งข้อความไม่สำเร็จ ข้อความและรูปยังอยู่ กรุณาลองอีกครั้ง', 'error');
+            }
         }
     }
 }
