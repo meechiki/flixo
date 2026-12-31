@@ -9,9 +9,10 @@ const autoReplyCode = app.slice(app.indexOf('function handleAutoResponseSimulati
 
 test('local demo labels automatic replies and ignores a switched account', () => {
     const replies = [];
-    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: [] };
+    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: [], deletedRooms: [], rooms: [] };
     const context = vm.createContext({ state, simulateChatbotResponse: (_room, text) => replies.push(text) });
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller' };
+    state.rooms.push(room);
     vm.runInContext(autoReplyCode, context);
     context.room = room;
     vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
@@ -23,9 +24,20 @@ test('local demo labels automatic replies and ignores a switched account', () =>
 
 test('local demo does not add a delayed bot reply after the deal closes', () => {
     const replies = [];
-    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: ['room-1'] };
+    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: ['room-1'], deletedRooms: [], rooms: [] };
     const context = vm.createContext({ state, simulateChatbotResponse: (_room, text) => replies.push(text) });
     context.room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none' };
+    state.rooms.push(context.room);
+    vm.runInContext(autoReplyCode, context);
+    vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
+    assert.equal(replies.length, 0);
+});
+
+test('local demo does not reply after its room is deleted', () => {
+    const replies = [];
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller' };
+    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: [], deletedRooms: ['room-1'], rooms: [room] };
+    const context = vm.createContext({ state, room, simulateChatbotResponse: (_room, text) => replies.push(text) });
     vm.runInContext(autoReplyCode, context);
     vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
     assert.equal(replies.length, 0);
