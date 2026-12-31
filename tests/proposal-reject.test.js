@@ -15,7 +15,7 @@ function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true,
+        state, isFirebaseEnabled: true, chatMessagesLoadState: 'ready',
         db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
@@ -65,6 +65,17 @@ test('buyer-authored fake proposal cannot be rejected as a seller offer', async 
     assert.equal(env.calls.commit, 0);
     assert.equal(env.proposal.proposal.rejected, false);
 });
+
+for (const loadState of ['loading', 'error']) {
+    test(`buyer cannot reject a stale proposal while chat history is ${loadState}`, async () => {
+        const env = setup();
+        env.context.chatMessagesLoadState = loadState;
+        await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.proposal.proposal.rejected, false);
+        assert.match(env.notices.at(-1)[0], /รอโหลดประวัติข้อเสนอ/);
+    });
+}
 
 test('closed deal cannot reject an offer', async () => {
     const env = setup();
