@@ -34,7 +34,7 @@ function setup({ role = 'seller', fail = false, deferred = false } = {}) {
         getFormattedTime: () => 'now', updateProposalUI() {}, alert() {}, openKycModal() {}, console: { error() {} }, Date, Math
     });
     vm.runInContext(code, context);
-    vm.runInContext(app.slice(app.indexOf('function updateProposalUI()'), app.indexOf('async function checkMessageFilter')), context);
+    vm.runInContext(app.slice(app.indexOf('function isActionablePendingProposal('), app.indexOf('async function checkMessageFilter')), context);
     return { context, state, auth, room, button, notices, calls, el, release };
 }
 
@@ -92,6 +92,15 @@ test('seller cannot send an offer missing product details', async () => {
 test('buyer-authored fake proposal does not block the real seller form', async () => {
     const env = setup();
     env.state.activeRoomMessages = [{ sender: 'buyer', isProposal: true, proposal: { name: 'fake', price: 50 } }];
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 1);
+});
+
+test('incomplete old seller proposal lets seller send a corrected offer', async () => {
+    const env = setup();
+    env.state.activeRoomMessages = [{ sender: 'seller', isProposal: true, proposal: { name: 'สินค้า', desc: '', price: 50 } }];
+    vm.runInContext('updateProposalUI()', env.context);
+    assert.equal(env.button.disabled, false);
     await vm.runInContext('sendProductProposal()', env.context);
     assert.equal(env.calls.commit, 1);
 });
