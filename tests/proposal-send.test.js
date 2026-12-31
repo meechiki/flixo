@@ -80,6 +80,15 @@ test('buyer cannot send a seller proposal', async () => {
     assert.match(env.notices[0][0], /เฉพาะผู้ขาย/);
 });
 
+test('seller cannot send an offer missing product details', async () => {
+    const env = setup();
+    env.el('prop-desc').value = '   ';
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.match(env.notices.at(-1)[0], /รายละเอียด/);
+    assert.equal(env.el('prop-desc').value, '   ');
+});
+
 test('finishing an earlier room send does not clear the current room form', async () => {
     const env = setup({ deferred: true });
     const sending = vm.runInContext('sendProductProposal()', env.context);
