@@ -2548,6 +2548,10 @@ function renderActiveChatMessagesUI() {
     
     let messagesHtml = '';
     state.activeRoomMessages.forEach(msg => {
+        if (!msg || typeof msg !== 'object') {
+            messagesHtml += '<div class="empty-state" role="alert">ข้อความนี้แสดงผลไม่ได้ กรุณาลองโหลดแชทใหม่</div>';
+            return;
+        }
         if (msg.isSystem) {
             let classType = '';
             if (msg.escrowState === 'held') classType = 'held';
