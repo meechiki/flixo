@@ -4329,7 +4329,12 @@ async function rejectProposal(roomId, msgTimestamp) {
     const rejectKey = `${roomId}:${msgTimestamp}`;
     if (proposalRejectingKey === rejectKey) return;
     const msgs = isFirebaseEnabled ? state.activeRoomMessages : room.messages;
-    const targetMsg = msgs.find(m => m?.sender === room.sellerId && m.isProposal && Number.isFinite(m.clientTimestamp) && m.clientTimestamp > 0 && m.clientTimestamp === msgTimestamp);
+    const matches = (msgs || []).filter(m => m?.sender === room.sellerId && m.isProposal && Number.isFinite(m.clientTimestamp) && m.clientTimestamp > 0 && m.clientTimestamp === msgTimestamp);
+    if (matches.length > 1) {
+        showToast('พบข้อเสนอที่มีเวลาอ้างอิงซ้ำกัน กรุณาโหลดแชทใหม่ก่อนปฏิเสธ', 'error');
+        return;
+    }
+    const targetMsg = matches[0];
     if (!targetMsg?.proposal || targetMsg.proposal.rejected) return;
     const rejectMsg = { 
         sender: 'system', 
