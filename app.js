@@ -4321,7 +4321,7 @@ async function rejectProposal(roomId, msgTimestamp) {
     const rejectKey = `${roomId}:${msgTimestamp}`;
     if (proposalRejectingKey === rejectKey) return;
     const msgs = isFirebaseEnabled ? state.activeRoomMessages : room.messages;
-    const targetMsg = msgs.find(m => m.isProposal && m.clientTimestamp === msgTimestamp);
+    const targetMsg = msgs.find(m => m?.sender === room.sellerId && m.isProposal && m.clientTimestamp === msgTimestamp);
     if (!targetMsg?.proposal || targetMsg.proposal.rejected) return;
     const rejectMsg = { 
         sender: 'system', 
