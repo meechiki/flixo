@@ -9,13 +9,14 @@ const code = app.slice(app.indexOf('let proposalRejectingKey = null;'), app.inde
 function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
     const proposal = { id: 'proposal-1', sender: 'seller', isProposal: true, clientTimestamp: 123, proposal: { name: 'สินค้า', rejected: false } };
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', messages: [proposal] };
-    const state = { loggedInUser: { id: role }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [proposal], closedRooms: [] };
+    const state = { loggedInUser: { id: role }, sessionAuthUid: 'auth-1', activeRoomId: room.id, rooms: [room], activeRoomMessages: [proposal], closedRooms: [] };
+    const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const calls = { update: 0, set: 0, commit: 0, renders: 0, close: 0 };
     const notices = [];
     let release;
     const gate = deferred ? new Promise(resolve => { release = resolve; }) : null;
     const context = vm.createContext({
-        state, isFirebaseEnabled: true, chatMessagesLoadState: 'ready',
+        state, auth, isFirebaseEnabled: true, chatMessagesLoadState: 'ready',
         db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
@@ -28,7 +29,7 @@ function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
         closeModal() { calls.close++; }, showToast: (...args) => notices.push(args), getFormattedTime: () => 'now', console: { error() {} }, Date
     });
     vm.runInContext(code, context);
-    return { context, state, room, proposal, calls, notices, release };
+    return { context, state, auth, room, proposal, calls, notices, release };
 }
 
 test('buyer rejection writes proposal state and notice in one batch', async () => {
@@ -64,6 +65,15 @@ test('buyer-authored fake proposal cannot be rejected as a seller offer', async 
     await vm.runInContext('rejectProposal("room-1", 123)', env.context);
     assert.equal(env.calls.commit, 0);
     assert.equal(env.proposal.proposal.rejected, false);
+});
+
+test('replaced Firebase session cannot reject an old buyer offer', async () => {
+    const env = setup();
+    env.auth.currentUser.uid = 'auth-2';
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.equal(env.proposal.proposal.rejected, false);
+    assert.match(env.notices.at(-1)[0], /เซสชันเปลี่ยน/);
 });
 
 for (const loadState of ['loading', 'error']) {
