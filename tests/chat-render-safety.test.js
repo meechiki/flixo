@@ -35,17 +35,23 @@ test('valid JPEG image remains visible and uses a fixed click handler', () => {
 });
 
 test('proposal apostrophe cannot escape its detail button handler', () => {
-    const html = setup('buyer', { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: `Bob's item`, desc: 'hello', price: 50, category: 'other', imageBase64: null } });
+    const html = setup('buyer', { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: `Bob's item`, desc: 'hello', price: 50, category: 'other', imageBase64: 'data:image/jpeg;base64,aGVsbG8=' } });
     assert.match(html, /Bob&#39;s item/);
     assert.match(html, /Bob%27s%20item/);
     assert.doesNotMatch(html, /Bob's item/);
 });
 
 test('buyer sees disabled reject actions for duplicate proposal timestamps', () => {
-    const proposal = { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', category: 'other', price: 50 } };
+    const proposal = { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', category: 'other', price: 50, imageBase64: 'data:image/jpeg;base64,aGVsbG8=' } };
     const html = setup('buyer', [proposal, { ...proposal }]);
     assert.match(html, /ข้อเสนอซ้ำ โหลดแชทใหม่/);
     assert.match(html, /title="ข้อเสนอมีเวลาอ้างอิงซ้ำ กรุณาโหลดแชทใหม่" disabled/);
+});
+
+for (const role of ['buyer', 'seller']) test(`${role}: proposal without product photo cannot show actions`, () => {
+    const html = setup(role, { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', category: 'other', price: 50 } });
+    assert.match(html, /ใบเสนอราคานี้ข้อมูลไม่ครบ/);
+    assert.doesNotMatch(html, /rejectProposal/);
 });
 
 test('seller sees a rejected proposal and the next step while the deal remains open', () => {
