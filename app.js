@@ -2568,7 +2568,7 @@ function renderActiveChatMessagesUI() {
             `;
         } else if (msg.isProposal) {
             const prop = msg.proposal;
-            if (!prop || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
+            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ข้อมูลไม่ครบ กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
