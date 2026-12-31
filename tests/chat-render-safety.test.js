@@ -65,6 +65,12 @@ for (const role of ['buyer', 'seller']) test(`${role}: proposal without product 
     assert.doesNotMatch(html, /onclick="openPaymentQR/);
 });
 
+for (const role of ['buyer', 'seller']) test(`${role}: buyer-authored proposal cannot show payment action`, () => {
+    const html = setup(role, { sender: 'buyer', isProposal: true, proposal: { name: 'สินค้า', desc: 'รายละเอียด', price: 50 } });
+    assert.match(html, /ไม่ใช่ข้อความจากผู้ขาย/);
+    assert.doesNotMatch(html, /onclick="openPaymentQR/);
+});
+
 for (const role of ['buyer', 'seller']) test(`${role}: invalid message entry shows retry hint instead of breaking chat`, () => {
     const html = setup(role, null);
     assert.match(html, /ข้อความนี้แสดงผลไม่ได้/);
