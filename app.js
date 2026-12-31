@@ -2986,8 +2986,8 @@ async function sendProductProposal() {
     const desc = document.getElementById('prop-desc').value;
     const priceText = document.getElementById('prop-price').value;
     
-    if (!name || isNaN(price) || price <= 0) {
-        showToast('❌ กรุณากรอกชื่อสินค้าและราคาให้ถูกต้อง', 'error');
+    if (!name.trim() || !desc.trim() || !Number.isFinite(price) || price <= 0) {
+        showToast('กรุณากรอกชื่อสินค้า รายละเอียด และราคาให้ถูกต้อง', 'error');
         return;
     }
     if (!imageBase64) {
