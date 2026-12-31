@@ -83,6 +83,7 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.input.value, 'hello');
         assert.equal(env.context.window.pendingChatImageBase64, 'image-data');
         assert.match(env.status.textContent, /ส่งไม่สำเร็จ/);
+        assert.match(env.notices.at(-1)[0], /ข้อความและรูปยังอยู่/);
         assert.equal(env.send.disabled, false);
         assert.equal(env.writes(), 1);
     });
