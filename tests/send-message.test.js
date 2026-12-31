@@ -5,6 +5,21 @@ const vm = require('node:vm');
 
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('let chatMessageSending = false;'), app.indexOf('function handleAutoResponseSimulation('));
+const autoReplyCode = app.slice(app.indexOf('function handleAutoResponseSimulation('), app.indexOf('function simulateChatbotResponse('));
+
+test('local demo labels automatic replies and ignores a switched account', () => {
+    const replies = [];
+    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1' };
+    const context = vm.createContext({ state, simulateChatbotResponse: (_room, text) => replies.push(text) });
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller' };
+    vm.runInContext(autoReplyCode, context);
+    context.room = room;
+    vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
+    assert.match(replies[0], /ตัวอย่างการเจรจา/);
+    state.loggedInUser = { id: 'seller' };
+    vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
+    assert.equal(replies.length, 1);
+});
 
 function setup({ role, fail = false, deferred = false, filterDeferred = false }) {
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', messages: [] };
