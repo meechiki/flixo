@@ -7,7 +7,7 @@ const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('let proposalRejectingKey = null;'), app.indexOf('// Compress any image file'));
 
 function setup({ role = 'buyer', fail = false, deferred = false } = {}) {
-    const proposal = { id: 'proposal-1', isProposal: true, clientTimestamp: 123, proposal: { name: 'สินค้า', rejected: false } };
+    const proposal = { id: 'proposal-1', sender: 'seller', isProposal: true, clientTimestamp: 123, proposal: { name: 'สินค้า', rejected: false } };
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', messages: [proposal] };
     const state = { loggedInUser: { id: role }, activeRoomId: room.id, rooms: [room], activeRoomMessages: [proposal], closedRooms: [] };
     const calls = { update: 0, set: 0, commit: 0, renders: 0, close: 0 };
@@ -56,6 +56,14 @@ test('seller cannot reject a buyer offer', async () => {
     const env = setup({ role: 'seller' });
     await vm.runInContext('rejectProposal("room-1", 123)', env.context);
     assert.equal(env.calls.commit, 0);
+});
+
+test('buyer-authored fake proposal cannot be rejected as a seller offer', async () => {
+    const env = setup();
+    env.proposal.sender = 'buyer';
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.equal(env.proposal.proposal.rejected, false);
 });
 
 test('closed deal cannot reject an offer', async () => {
