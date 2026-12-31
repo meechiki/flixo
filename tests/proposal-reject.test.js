@@ -76,6 +76,15 @@ test('replaced Firebase session cannot reject an old buyer offer', async () => {
     assert.match(env.notices.at(-1)[0], /เซสชันเปลี่ยน/);
 });
 
+test('duplicate proposal timestamps cannot reject the wrong offer', async () => {
+    const env = setup();
+    env.state.activeRoomMessages.push({ ...env.proposal, id: 'proposal-2', proposal: { ...env.proposal.proposal } });
+    await vm.runInContext('rejectProposal("room-1", 123)', env.context);
+    assert.equal(env.calls.commit, 0);
+    assert.equal(env.proposal.proposal.rejected, false);
+    assert.match(env.notices.at(-1)[0], /เวลาอ้างอิงซ้ำกัน/);
+});
+
 for (const loadState of ['loading', 'error']) {
     test(`buyer cannot reject a stale proposal while chat history is ${loadState}`, async () => {
         const env = setup();
