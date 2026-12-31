@@ -2880,6 +2880,7 @@ async function sendDealMessage() {
 
 function handleAutoResponseSimulation(room, text, senderId) {
     if (state.loggedInUser?.id !== senderId || state.activeRoomId !== room.id) return;
+    if (!state.rooms.includes(room) || state.deletedRooms.includes(room.id)) return;
     if (room.status === 'closed' || room.escrowStatus === 'released' || state.closedRooms.includes(room.id)) return;
     const isBuyer = room.buyerId === senderId;
     
