@@ -2564,6 +2564,10 @@ function renderActiveChatMessagesUI() {
             `;
         } else if (msg.isProposal) {
             const prop = msg.proposal;
+            if (!prop || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
+                messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ข้อมูลไม่ครบ กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
+                return;
+            }
             const imgChar = MOCK_PHOTOS.product[prop.imageType] || '📦';
             const encodedRoomId = encodeURIComponent(String(activeRoom.id)).replace(/'/g, '%27');
             const proposalPrice = Number(prop.price);
