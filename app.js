@@ -2851,7 +2851,7 @@ async function sendDealMessage() {
             activeRoom.messages.push(newMsg);
             state.activeRoomMessages = activeRoom.messages;
             renderActiveChatMessagesUI();
-            setTimeout(() => handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ'), 1500);
+            setTimeout(() => handleAutoResponseSimulation(activeRoom, text || 'แนบรูปภาพ', userId), 1500);
         }
         if (state.activeRoomId === activeRoom.id && state.loggedInUser === sessionUser && input?.value === draftText && window.pendingChatImageBase64 === pendingImage) {
             if (input) input.value = '';
@@ -2878,9 +2878,9 @@ async function sendDealMessage() {
     }
 }
 
-function handleAutoResponseSimulation(room, text) {
-    const isBuyer = room.buyerId === state.loggedInUser.id;
-    const partnerId = isBuyer ? room.sellerId : room.buyerId;
+function handleAutoResponseSimulation(room, text, senderId) {
+    if (state.loggedInUser?.id !== senderId || state.activeRoomId !== room.id) return;
+    const isBuyer = room.buyerId === senderId;
     
     if (text.toLowerCase().includes('ช่วย') || text.toLowerCase().includes('บอท') || text.includes('bot')) {
         simulateChatbotResponse(room, 'ระบบป้องกันภัยของ FLIXO ยินดีต้อนรับ! นี่คือโหมดจำลอง ไม่มีการรับ กัก หรือปล่อยเงินจริง กรุณาตรวจสอบข้อมูลคู่ค้าและหลักฐานก่อนทำรายการ');
@@ -2889,31 +2889,13 @@ function handleAutoResponseSimulation(room, text) {
     
     if (isBuyer) {
         if (text.includes('เท่าไหร่') || text.includes('ราคา')) {
-            room.messages.push({
-                sender: partnerId,
-                text: 'สเปคนี้ผมขอราคาดีลเน็ตๆ ที่ 3,500 บาทครับ ปลอดภัยผ่านตัวกลางของ FLIXO เดี๋ยวผมกดสร้างข้อเสนอส่งในแชทให้นะครับ',
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now()
-            });
-            updateViews();
+            simulateChatbotResponse(room, 'ตัวอย่างการเจรจาราคา: ให้ผู้ขายส่งข้อเสนอผ่านปุ่มในห้องแชท');
         } else if (text.includes('โอนแล้ว') || text.includes('จ่ายแล้ว')) {
-            room.messages.push({
-                sender: partnerId,
-                text: 'ขอบคุณที่ไว้ใจใช้ FLIXO ครับ! กรุณาตรวจสอบสถานะการชำระเงินในระบบก่อนดำเนินการส่งมอบสินค้า',
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now()
-            });
-            updateViews();
+            simulateChatbotResponse(room, 'ข้อความว่าโอนแล้วไม่ยืนยันการชำระเงิน โหมดนี้ไม่มีการโอนเงินจริง');
         }
     } else {
         if (text.includes('รหัส') || text.includes('ส่งมอบ') || text.includes('ข้อมูล')) {
-            room.messages.push({
-                sender: partnerId,
-                text: 'กำลังเช็คบัญชีเมลและข้อมูลไอดีอยู่นะครับ รบกวนอย่าเพิ่งทิ้งแชทไปไหน',
-                timestamp: getFormattedTime(),
-                clientTimestamp: Date.now()
-            });
-            updateViews();
+            simulateChatbotResponse(room, 'ตัวอย่างการเจรจาส่งมอบ: ตรวจรายละเอียดและหลักฐานในห้องดีลก่อนดำเนินการ');
         }
     }
 }
