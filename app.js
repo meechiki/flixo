@@ -2572,7 +2572,7 @@ function renderActiveChatMessagesUI() {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ไม่ใช่ข้อความจากผู้ขาย กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
-            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || typeof prop.category !== 'string' || !prop.category.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0 || !Number.isFinite(msg.clientTimestamp) || msg.clientTimestamp <= 0) {
+            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || typeof prop.category !== 'string' || !prop.category.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0 || !Number.isFinite(msg.clientTimestamp) || msg.clientTimestamp <= 0 || (!prop.rejected && !safeChatImageSource(prop.imageBase64))) {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ข้อมูลไม่ครบ กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
@@ -4486,7 +4486,8 @@ function isActionablePendingProposal(message, sellerId) {
         typeof prop.desc === 'string' && !!prop.desc.trim() &&
         typeof prop.category === 'string' && !!prop.category.trim() &&
         Number.isFinite(Number(prop.price)) && Number(prop.price) > 0 &&
-        Number.isFinite(message.clientTimestamp) && message.clientTimestamp > 0;
+        Number.isFinite(message.clientTimestamp) && message.clientTimestamp > 0 &&
+        typeof prop.imageBase64 === 'string' && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(prop.imageBase64);
 }
 
 function updateProposalUI() {
