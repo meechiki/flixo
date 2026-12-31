@@ -2568,6 +2568,10 @@ function renderActiveChatMessagesUI() {
             `;
         } else if (msg.isProposal) {
             const prop = msg.proposal;
+            if (msg.sender !== activeRoom.sellerId) {
+                messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ไม่ใช่ข้อความจากผู้ขาย กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
+                return;
+            }
             if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ข้อมูลไม่ครบ กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
