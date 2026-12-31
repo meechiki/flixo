@@ -2572,7 +2572,7 @@ function renderActiveChatMessagesUI() {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ไม่ใช่ข้อความจากผู้ขาย กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
-            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || typeof prop.category !== 'string' || !prop.category.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0) {
+            if (!prop || typeof prop.name !== 'string' || !prop.name.trim() || typeof prop.desc !== 'string' || !prop.desc.trim() || typeof prop.category !== 'string' || !prop.category.trim() || !Number.isFinite(Number(prop.price)) || Number(prop.price) <= 0 || !Number.isFinite(msg.clientTimestamp) || msg.clientTimestamp <= 0) {
                 messagesHtml += '<div class="empty-state" role="alert">ใบเสนอราคานี้ข้อมูลไม่ครบ กรุณาให้ผู้ขายส่งข้อเสนอใหม่</div>';
                 return;
             }
@@ -4321,7 +4321,7 @@ async function rejectProposal(roomId, msgTimestamp) {
     const rejectKey = `${roomId}:${msgTimestamp}`;
     if (proposalRejectingKey === rejectKey) return;
     const msgs = isFirebaseEnabled ? state.activeRoomMessages : room.messages;
-    const targetMsg = msgs.find(m => m?.sender === room.sellerId && m.isProposal && m.clientTimestamp === msgTimestamp);
+    const targetMsg = msgs.find(m => m?.sender === room.sellerId && m.isProposal && Number.isFinite(m.clientTimestamp) && m.clientTimestamp > 0 && m.clientTimestamp === msgTimestamp);
     if (!targetMsg?.proposal || targetMsg.proposal.rejected) return;
     const rejectMsg = { 
         sender: 'system', 
@@ -4471,7 +4471,8 @@ function isActionablePendingProposal(message, sellerId) {
         typeof prop?.name === 'string' && !!prop.name.trim() &&
         typeof prop.desc === 'string' && !!prop.desc.trim() &&
         typeof prop.category === 'string' && !!prop.category.trim() &&
-        Number.isFinite(Number(prop.price)) && Number(prop.price) > 0;
+        Number.isFinite(Number(prop.price)) && Number(prop.price) > 0 &&
+        Number.isFinite(message.clientTimestamp) && message.clientTimestamp > 0;
 }
 
 function updateProposalUI() {
