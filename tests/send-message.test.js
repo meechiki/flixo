@@ -9,7 +9,7 @@ const autoReplyCode = app.slice(app.indexOf('function handleAutoResponseSimulati
 
 test('local demo labels automatic replies and ignores a switched account', () => {
     const replies = [];
-    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1' };
+    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: [] };
     const context = vm.createContext({ state, simulateChatbotResponse: (_room, text) => replies.push(text) });
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller' };
     vm.runInContext(autoReplyCode, context);
@@ -19,6 +19,16 @@ test('local demo labels automatic replies and ignores a switched account', () =>
     state.loggedInUser = { id: 'seller' };
     vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
     assert.equal(replies.length, 1);
+});
+
+test('local demo does not add a delayed bot reply after the deal closes', () => {
+    const replies = [];
+    const state = { loggedInUser: { id: 'buyer' }, activeRoomId: 'room-1', closedRooms: ['room-1'] };
+    const context = vm.createContext({ state, simulateChatbotResponse: (_room, text) => replies.push(text) });
+    context.room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none' };
+    vm.runInContext(autoReplyCode, context);
+    vm.runInContext('handleAutoResponseSimulation(room, "ราคาเท่าไหร่", "buyer")', context);
+    assert.equal(replies.length, 0);
 });
 
 function setup({ role, fail = false, deferred = false, filterDeferred = false }) {
