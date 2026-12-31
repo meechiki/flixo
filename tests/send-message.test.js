@@ -6,6 +6,15 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('let chatMessageSending = false;'), app.indexOf('function handleAutoResponseSimulation('));
 const autoReplyCode = app.slice(app.indexOf('function handleAutoResponseSimulation('), app.indexOf('function simulateChatbotResponse('));
+const botReplyCode = app.slice(app.indexOf('function simulateChatbotResponse('), app.indexOf('// Seller builds product cart'));
+
+test('simulated bot cannot write into Firebase chat', () => {
+    const room = { id: 'room-1', messages: [] };
+    const context = vm.createContext({ isFirebaseEnabled: true, room });
+    vm.runInContext(botReplyCode, context);
+    vm.runInContext('simulateChatbotResponse(room, "demo")', context);
+    assert.equal(room.messages.length, 0);
+});
 
 test('local demo labels automatic replies and ignores a switched account', () => {
     const replies = [];
