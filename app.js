@@ -2584,6 +2584,7 @@ function renderActiveChatMessagesUI() {
             if (isBuyer) {
                 if (activeRoom.escrowStatus === 'none') {
                     const msgTs = Number(msg.clientTimestamp);
+                    const duplicateProposalTime = state.activeRoomMessages.filter(other => other?.sender === activeRoom.sellerId && other.isProposal && other.clientTimestamp === msg.clientTimestamp).length > 1;
                     btnActionHtml = `
                         <div class="proposal-payment-guide" style="margin-top: 6px;">
                             <p class="font-11 text-muted text-center" style="font-size:11px; opacity:0.85; margin-bottom: 6px;"><i class="fa-solid fa-circle-info"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระเงินจริง: รอระบบตรวจจากผู้ให้บริการ' : 'โหมดจำลองเท่านั้น ไม่มีการโอนเงินจริง'}</p>
@@ -2592,8 +2593,8 @@ function renderActiveChatMessagesUI() {
                                 <button class="btn-success btn-sm" style="flex: 2; padding: 8px 12px; font-size: 12px; font-weight: 600; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 6px;" onclick="openPaymentQR(decodeURIComponent('${encodedRoomId}'), ${proposalPrice})" ${isFirebaseEnabled ? 'disabled title="ยังไม่มีระบบตรวจชำระเงินจากผู้ให้บริการ"' : ''}>
                                     <i class="fa-solid fa-qrcode"></i> ${isFirebaseEnabled ? 'ยังไม่เปิดรับชำระ' : 'ดูการชำระเงินจำลอง'}
                                 </button>
-                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal(decodeURIComponent('${encodedRoomId}'), ${msgTs})" title="ปฏิเสธข้อเสนอนี้" ${proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'disabled' : ''}>
-                                    <i class="fa-solid fa-xmark"></i> ${proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'กำลังปฏิเสธ…' : 'ปฏิเสธ'}
+                                <button class="btn-outline-danger btn-sm" style="flex: 1; padding: 8px 8px; font-size: 11.5px; font-weight: 500; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; gap: 4px;" onclick="rejectProposal(decodeURIComponent('${encodedRoomId}'), ${msgTs})" title="${duplicateProposalTime ? 'ข้อเสนอมีเวลาอ้างอิงซ้ำ กรุณาโหลดแชทใหม่' : 'ปฏิเสธข้อเสนอนี้'}" ${duplicateProposalTime || proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'disabled' : ''}>
+                                    <i class="fa-solid fa-xmark"></i> ${duplicateProposalTime ? 'ข้อเสนอซ้ำ โหลดแชทใหม่' : proposalRejectingKey === `${activeRoom.id}:${msgTs}` ? 'กำลังปฏิเสธ…' : 'ปฏิเสธ'}
                                 </button>
                             </div>
                             ` : `<div class="alert-box alert-warning mt-5" style="justify-content:center;flex-direction:column;text-align:center;gap:4px;padding:8px 12px;">
