@@ -53,6 +53,12 @@ test('buyer sees the rejected proposal without a payment action', () => {
     assert.doesNotMatch(html, /onclick="openPaymentQR/);
 });
 
+for (const role of ['buyer', 'seller']) test(`${role}: malformed proposal keeps chat visible without payment action`, () => {
+    const html = setup(role, { sender: 'seller', isProposal: true, proposal: { name: 'Broken', price: 'invalid' } });
+    assert.match(html, /ใบเสนอราคานี้ข้อมูลไม่ครบ/);
+    assert.doesNotMatch(html, /onclick="openPaymentQR/);
+});
+
 test('loading and failed chat states explain what happened and offer retry', () => {
     assert.match(setup('buyer', { text: 'old private message' }, 'loading'), /กำลังโหลดข้อความ/);
     const failed = setup('seller', { text: 'old private message' }, 'error');
