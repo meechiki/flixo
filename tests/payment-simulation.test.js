@@ -62,6 +62,18 @@ test('seller cannot start or complete buyer payment simulation', () => {
     assert.equal(env.room.messages.length, 0);
 });
 
+for (const change of [{ status: 'closed' }, { hasDispute: true }]) test('closed or disputed deal cannot enter simulated hold', () => {
+    const env = setup(false);
+    Object.assign(env.room, change);
+    vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    assert.equal(env.context.window.pendingPaymentRoomId, undefined);
+    env.context.window.pendingPaymentRoomId = 'room-1';
+    env.context.window.pendingPaymentAmount = 500;
+    vm.runInContext('simulateKycPaymentSuccess()', env.context);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.equal(env.room.messages.length, 0);
+});
+
 test('cancelling payment modal clears pending amount without changing deal', () => {
     const env = setup(false);
     const closeCode = app.slice(app.indexOf('function closeModal('), app.indexOf('/* ================= PDPA & TERMS WIZARD LOGIC'));
