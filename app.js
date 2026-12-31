@@ -2903,22 +2903,16 @@ function handleAutoResponseSimulation(room, text, senderId) {
 }
 
 function simulateChatbotResponse(room, text) {
+    if (isFirebaseEnabled) return;
     const chatbotMsg = {
         sender: 'system_bot',
         text: `🤖 [ข้อความระบบจำลอง]: ${text}`,
         timestamp: getFormattedTime(),
         clientTimestamp: Date.now()
     };
-    if (isFirebaseEnabled) {
-        db.collection('rooms').doc(room.id).collection('messages').add({
-            ...chatbotMsg,
-            serverTimestamp: firebase.firestore.FieldValue.serverTimestamp()
-        });
-    } else {
-        room.messages.push(chatbotMsg);
-        state.activeRoomMessages = room.messages;
-        renderActiveChatMessagesUI();
-    }
+    room.messages.push(chatbotMsg);
+    state.activeRoomMessages = room.messages;
+    renderActiveChatMessagesUI();
 }
 
 // Seller builds product cart card and posts to active room chat
