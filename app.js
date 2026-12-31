@@ -2974,7 +2974,7 @@ async function sendProductProposal() {
     
     // PREVENT SPAM: Only allow one active proposal at a time before payment
     const activeMessages = isFirebaseEnabled ? (state.activeRoomMessages || []) : (activeRoom.messages || []);
-    const hasPendingProposal = activeMessages.some(m => m?.sender === activeRoom.sellerId && m.isProposal && m.proposal && !m.proposal.rejected);
+    const hasPendingProposal = activeMessages.some(m => isActionablePendingProposal(m, activeRoom.sellerId));
     
     if (activeRoom.escrowStatus === 'none' && hasPendingProposal) {
         showToast('❌ ส่งไม่ได้: คุณมีข้อเสนอที่รอการตอบรับอยู่ กรุณารอผู้ซื้อปฏิเสธข้อเสนอเดิมก่อน', 'error');
@@ -4465,6 +4465,14 @@ function deleteRoom(roomId) {
 }
 
 
+function isActionablePendingProposal(message, sellerId) {
+    const prop = message?.proposal;
+    return message?.sender === sellerId && message.isProposal && !prop?.rejected &&
+        typeof prop?.name === 'string' && !!prop.name.trim() &&
+        typeof prop.desc === 'string' && !!prop.desc.trim() &&
+        Number.isFinite(Number(prop.price)) && Number(prop.price) > 0;
+}
+
 function updateProposalUI() {
     const activeRoom = state.rooms.find(r => r.id === state.activeRoomId);
     if (!activeRoom) return;
@@ -4489,7 +4497,7 @@ function updateProposalUI() {
     }
     
     const activeMessages = isFirebaseEnabled ? (state.activeRoomMessages || []) : (activeRoom.messages || []);
-    const hasPendingProposal = activeMessages.some(m => m?.sender === activeRoom.sellerId && m.isProposal && m.proposal && !m.proposal.rejected);
+    const hasPendingProposal = activeMessages.some(m => isActionablePendingProposal(m, activeRoom.sellerId));
     
     if (activeRoom.escrowStatus === 'none' && hasPendingProposal) {
         sendBtn.disabled = true;
