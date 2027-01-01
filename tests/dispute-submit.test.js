@@ -71,6 +71,17 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.context.disputeEvidenceBase64, 'photo');
         assert.equal(env.button.disabled, false);
     });
+    test(`${role}: KYC loss during dispute preparation cancels the write`, async () => {
+        const env = setup({ role, analysisDeferred: true });
+        const sending = vm.runInContext('submitDispute()', env.context);
+        env.state.loggedInUser.kycStatus = 'unverified';
+        env.releaseAnalysis();
+        await sending;
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.context.disputeEvidenceBase64, 'photo');
+        assert.equal(env.button.disabled, false);
+        assert.match(env.notices.at(-1)[0], /สถานะยืนยันตัวตนเปลี่ยน/);
+    });
 }
 
 test('buyer dispute saves ticket, room status and notice atomically', async () => {
