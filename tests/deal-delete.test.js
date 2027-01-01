@@ -68,3 +68,15 @@ test('local demo held deal cannot be deleted', () => {
     assert.equal(env.calls.confirms, 0);
     assert.equal(env.state.rooms.length, 1);
 });
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role} can delete local demo deal despite corrupt saved preference`, () => {
+        const env = setup({ firebase: false, role });
+        env.context.localStorage.getItem = () => '{bad json';
+        vm.runInContext('deleteRoom("room-1")', env.context);
+        assert.equal(env.state.rooms.length, 0);
+        assert.equal(env.state.disputes.length, 0);
+        assert.equal(env.calls.views, 1);
+        assert.match(env.notices.at(-1)[0], /ล้างรายการส่วนตัว.*ไม่ครบ/);
+    });
+}
