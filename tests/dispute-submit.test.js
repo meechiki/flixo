@@ -8,7 +8,7 @@ const code = app.slice(app.indexOf('let disputeSubmitting = false;'), app.indexO
 
 function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferred = false } = {}) {
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'held', escrowAmount: 500, messages: [] };
-    const state = { loggedInUser: { id: role }, sessionAuthUid: 'auth-1', activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
+    const state = { loggedInUser: { id: role, kycStatus: 'verified' }, sessionAuthUid: 'auth-1', activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
     const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
     const values = { 'dispute-category': 'scam', 'dispute-reason': 'ไม่ได้รับสินค้า', 'dispute-contact-detail': '0812345678' };
     const fields = new Map();
@@ -34,7 +34,7 @@ function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferre
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
         runAiDisputeClassification: async (...args) => { calls.analysisArgs = args; if (analysisGate) await analysisGate; return { priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }; },
         getCategoryLabel: () => 'ข้อพิพาท', getFormattedTime: () => 'now',
-        showToast: (...args) => notices.push(args), closeModal() { calls.close++; }, clearDisputeEvidence() { context.disputeEvidenceBase64 = null; }, alert: message => alerts.push(message),
+        showToast: (...args) => notices.push(args), hasAdminUiAccess: () => false, openKycModal() { calls.kycOpen = (calls.kycOpen || 0) + 1; }, closeModal() { calls.close++; }, clearDisputeEvidence() { context.disputeEvidenceBase64 = null; }, alert: message => alerts.push(message),
         console: { error() {} }, Date
     });
     vm.runInContext(code, context);
@@ -42,6 +42,16 @@ function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferre
 }
 
 for (const role of ['buyer', 'seller']) {
+    test(`${role}: unverified account cannot submit a dispute directly`, async () => {
+        const env = setup({ role });
+        env.state.loggedInUser.kycStatus = 'unverified';
+        await vm.runInContext('submitDispute()', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.calls.kycOpen, 1);
+        assert.equal(env.context.disputeEvidenceBase64, 'photo');
+        assert.equal(env.button.disabled, false);
+        assert.match(env.notices.at(-1)[0], /ยืนยันตัวตน/);
+    });
     test(`${role}: replaced Firebase session cannot submit dispute evidence`, async () => {
         const env = setup({ role });
         env.auth.currentUser.uid = 'auth-2';
