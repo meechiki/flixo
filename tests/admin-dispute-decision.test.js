@@ -49,3 +49,16 @@ for (const verdict of ['refund', 'release']) {
         assert.equal(env.writes(), 0);
     });
 }
+
+for (const verdict of ['unknown', '', null]) {
+    test(`local admin rejects invalid simulated verdict ${String(verdict)}`, () => {
+        const env = setup(false);
+        env.context.adminResolveDispute('dispute-1', verdict);
+        assert.equal(env.ticket.status, 'suspended');
+        assert.equal(env.room.status, 'open');
+        assert.equal(env.room.escrowStatus, 'suspended');
+        assert.equal(env.room.messages.length, 0);
+        assert.equal(env.writes(), 0);
+        assert.match(env.notices[0][0], /ผลตัดสินข้อพิพาทไม่ถูกต้อง/);
+    });
+}
