@@ -4473,13 +4473,18 @@ function deleteRoom(roomId) {
         }
 
         // Clean up from local preferences lists too
+        let preferenceCleanupFailed = false;
         const cleanPref = (key) => {
             if (!state.loggedInUser) return;
-            const stored = localStorage.getItem(key);
-            if (stored) {
-                let arr = JSON.parse(stored);
-                arr = arr.filter(id => id !== roomId);
-                localStorage.setItem(key, JSON.stringify(arr));
+            try {
+                const stored = localStorage.getItem(key);
+                if (stored) {
+                    const arr = JSON.parse(stored);
+                    if (!Array.isArray(arr)) throw new Error('Invalid preference list');
+                    localStorage.setItem(key, JSON.stringify(arr.filter(id => id !== roomId)));
+                }
+            } catch (_) {
+                preferenceCleanupFailed = true;
             }
         };
         const uid = state.loggedInUser ? state.loggedInUser.id : '';
@@ -4497,6 +4502,7 @@ function deleteRoom(roomId) {
         state.disputes = state.disputes.filter(d => d.roomId !== roomId);
 
         showToast('🗑 ลบข้อมูลดีลจำลองถาวรเรียบร้อยแล้ว', 'success');
+        if (preferenceCleanupFailed) showToast('ลบดีลแล้ว แต่ล้างรายการส่วนตัวในเบราว์เซอร์ไม่ครบ', 'warning');
         renderDealsSidebar();
         updateViews();
     }
