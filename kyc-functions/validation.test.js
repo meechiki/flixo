@@ -62,6 +62,19 @@ test('numeric ID input returns a validation error without creating a KYC request
   await assert.rejects(s.api.kycSubmit({ auth: s.user, data: { ...s.payload, idNumber: Number(fixtureId) } }), e => e.code === 'invalid-argument');
   assert.equal(s.rows.size, 0);
 });
+test('stale KYC upload lock without a timestamp can be retried', async () => {
+  const s = setup();
+  s.rows.set('statuses/owner-uid', { status: 'uploading', requestId: 'old-request' });
+  const result = await s.api.kycSubmit({ auth: s.user, data: s.payload });
+  assert.equal(result.status, 'pending');
+  assert.notEqual(result.requestId, 'old-request');
+});
+test('recent KYC upload lock still blocks a second submission', async () => {
+  const s = setup();
+  s.rows.set('statuses/owner-uid', { status: 'uploading', requestId: 'other-request', updatedAt: { toMillis: () => Date.now() } });
+  await assert.rejects(s.api.kycSubmit({ auth: s.user, data: s.payload }), e => e.code === 'already-exists');
+  assert.equal(s.files.size, 0);
+});
 test('only a different privileged reviewer may approve, and replay is refused', async () => {
   const s = setup(); const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
   const data = { requestId, decision: 'approved', reviewed: true };
