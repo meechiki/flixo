@@ -8,7 +8,7 @@ const code = app.slice(app.indexOf('function adminResolveDispute('), app.indexOf
 
 function setup(firebaseEnabled, admin = true) {
     const ticket = { id: 'dispute-1', roomId: 'room-1', status: 'suspended', amount: 400 };
-    const room = { id: 'room-1', status: 'open', escrowStatus: 'suspended', escrowAmount: 400, messages: [] };
+    const room = { id: 'room-1', status: 'open', escrowStatus: 'suspended', hasDispute: true, escrowAmount: 400, messages: [] };
     const notices = [];
     let writes = 0;
     const context = vm.createContext({
@@ -62,3 +62,38 @@ for (const verdict of ['unknown', '', null]) {
         assert.match(env.notices[0][0], /ผลตัดสินข้อพิพาทไม่ถูกต้อง/);
     });
 }
+
+for (const status of ['pending', 'resolved_refunded', 'resolved_released']) {
+    test(`local admin cannot resolve ticket in ${status} state`, () => {
+        const env = setup(false);
+        env.ticket.status = status;
+        env.context.adminResolveDispute('dispute-1', 'release');
+        assert.equal(env.ticket.status, status);
+        assert.equal(env.room.status, 'open');
+        assert.equal(env.room.messages.length, 0);
+        assert.match(env.notices[0][0], /ไม่ได้อยู่ระหว่างระงับ/);
+    });
+}
+
+for (const escrowStatus of ['held', 'released']) {
+    test(`local admin cannot resolve dispute when room is ${escrowStatus}`, () => {
+        const env = setup(false);
+        env.room.escrowStatus = escrowStatus;
+        env.context.adminResolveDispute('dispute-1', 'refund');
+        assert.equal(env.ticket.status, 'suspended');
+        assert.equal(env.room.status, 'open');
+        assert.equal(env.room.escrowStatus, escrowStatus);
+        assert.equal(env.room.messages.length, 0);
+        assert.match(env.notices[0][0], /สถานะดีลไม่ตรง/);
+    });
+}
+
+test('local admin cannot resolve a room without an active dispute flag', () => {
+    const env = setup(false);
+    env.room.hasDispute = false;
+    env.context.adminResolveDispute('dispute-1', 'release');
+    assert.equal(env.ticket.status, 'suspended');
+    assert.equal(env.room.status, 'open');
+    assert.equal(env.room.messages.length, 0);
+    assert.match(env.notices[0][0], /สถานะดีลไม่ตรง/);
+});
