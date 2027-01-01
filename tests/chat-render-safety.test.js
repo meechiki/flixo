@@ -109,3 +109,9 @@ test('loading and failed chat states explain what happened and offer retry', () 
     assert.match(failed, /retryActiveChatMessages/);
     assert.doesNotMatch(failed, /old private message/);
 });
+
+for (const role of ['buyer', 'seller']) test(`${role}: empty deal chat explains the next step`, () => {
+    const html = setup(role, []);
+    assert.match(html, /ยังไม่มีข้อความในดีลนี้/);
+    assert.match(html, /เริ่มพูดคุยหรือตรวจรายละเอียดดีล/);
+});
