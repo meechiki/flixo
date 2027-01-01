@@ -98,3 +98,14 @@ test('stale room menu cannot create an archived phantom entry', () => {
     assert.equal(env.calls.views, 0);
     assert.match(env.notices[0][0], /ไม่พบดีล/);
 });
+
+for (const archived of [false, true]) {
+    test(`unrelated account cannot ${archived ? 'restore' : 'archive'} another deal`, () => {
+        const env = setup({ role: 'stranger', archived });
+        vm.runInContext('toggleArchiveRoom("room-1")', env.context);
+        assert.deepEqual(env.state.archivedRooms, archived ? ['room-1'] : []);
+        assert.equal(env.calls.views, 0);
+        assert.equal(env.calls.saves.length, 0);
+        assert.match(env.notices[0][0], /ไม่มีสิทธิ์เก็บหรือเปิดดีลนี้/);
+    });
+}
