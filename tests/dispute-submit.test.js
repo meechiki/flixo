@@ -10,7 +10,7 @@ function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferre
     const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'held', escrowAmount: 500, messages: [] };
     const state = { loggedInUser: { id: role }, sessionAuthUid: 'auth-1', activeRoomId: room.id, rooms: [room], activeRoomMessages: [] };
     const auth = { currentUser: { uid: 'auth-1', isAnonymous: false } };
-    const values = { 'dispute-category': 'scam', 'dispute-reason': 'ไม่ได้รับสินค้า', 'dispute-contact-channel': 'phone', 'dispute-contact-detail': '0812345678' };
+    const values = { 'dispute-category': 'scam', 'dispute-reason': 'ไม่ได้รับสินค้า', 'dispute-contact-detail': '0812345678' };
     const fields = new Map();
     const el = id => { if (!fields.has(id)) fields.set(id, { value: values[id] || '', style: { display: 'block' } }); return fields.get(id); };
     const button = { innerHTML: 'ส่งเรื่อง', disabled: false };
@@ -32,7 +32,7 @@ function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferre
             }; }
         },
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 'now' } } },
-        runAiDisputeClassification: async () => { if (analysisGate) await analysisGate; return { priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }; },
+        runAiDisputeClassification: async (...args) => { calls.analysisArgs = args; if (analysisGate) await analysisGate; return { priority: 'normal', summary: 'test', verdict: 'review', confidence: 0, classifications: [] }; },
         getCategoryLabel: () => 'ข้อพิพาท', getFormattedTime: () => 'now',
         showToast: (...args) => notices.push(args), closeModal() { calls.close++; }, clearDisputeEvidence() { context.disputeEvidenceBase64 = null; }, alert: message => alerts.push(message),
         console: { error() {} }, Date
@@ -76,6 +76,8 @@ test('buyer dispute saves ticket, room status and notice atomically', async () =
     assert.equal(env.calls.update, 1);
     assert.equal(env.calls.close, 1);
     assert.equal(env.context.disputeEvidenceBase64, null);
+    assert.equal(env.calls.analysisArgs.length, 2);
+    assert.equal(env.calls.analysisArgs[1], 500);
 });
 
 test('Firestore failure keeps dispute form and photo for retry', async () => {
@@ -94,6 +96,17 @@ test('seller can submit a dispute for the same held deal', async () => {
     assert.equal(env.calls.commit, 1);
     assert.equal(env.calls.close, 1);
 });
+
+for (const role of ['buyer', 'seller']) {
+    test(`${role}: email alone cannot replace the required callback phone`, async () => {
+        const env = setup({ role });
+        env.el('dispute-contact-detail').value = 'reporter@example.invalid';
+        await vm.runInContext('submitDispute()', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.button.disabled, false);
+        assert.match(env.alerts.at(-1), /เบอร์โทรศัพท์/);
+    });
+}
 
 test('non-participant cannot open a dispute', async () => {
     const env = setup({ role: 'stranger' });
