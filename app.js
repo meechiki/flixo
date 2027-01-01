@@ -4008,8 +4008,13 @@ function adminResolveDispute(disputeId, verdict) {
         showToast('สถานะดีลไม่ตรงกับข้อพิพาท กรุณาตรวจสอบข้อมูลก่อนตัดสิน', 'error');
         return;
     }
+    if (!Number.isFinite(ticket.amount) || ticket.amount <= 0 ||
+        !Number.isFinite(activeRoom.escrowAmount) || activeRoom.escrowAmount !== ticket.amount) {
+        showToast('ยอดในดีลไม่ตรงกับตั๋วข้อพิพาท กรุณาตรวจสอบข้อมูลก่อนตัดสิน', 'error');
+        return;
+    }
 
-    if (confirm('ยืนยันคำตัดสินการจ่ายเงินนี้หรือไม่?')) {
+    if (confirm('ยืนยันผลตัดสินจำลองนี้หรือไม่? ไม่มีการโอนเงินจริง')) {
             activeRoom.status = 'closed';
             if (verdict === 'refund') {
                 ticket.status = 'resolved_refunded';
