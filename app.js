@@ -3850,8 +3850,9 @@ function renderAdminInvestigatorCard() {
         const lastMsgs = validMsgs.slice(-4);
         lastMsgs.forEach(m => {
             const isBuyerSender = activeRoom && m.sender === activeRoom.buyerId;
-            const senderRoleText = isBuyerSender ? 'ผู้ซื้อ' : 'ผู้ขาย';
-            const senderClass = isBuyerSender ? 'sender-buyer' : 'sender-seller';
+            const isSellerSender = activeRoom && m.sender === activeRoom.sellerId;
+            const senderRoleText = isBuyerSender ? 'ผู้ซื้อ' : (isSellerSender ? 'ผู้ขาย' : 'ไม่ทราบผู้ส่ง');
+            const senderClass = isBuyerSender ? 'sender-buyer' : (isSellerSender ? 'sender-seller' : '');
             
             let msgText = m.text ? m.text.trim() : '';
             if (!msgText && (m.imageBase64 || m.image)) msgText = '📷 [แนบรูปภาพหลักฐานในแชท]';
