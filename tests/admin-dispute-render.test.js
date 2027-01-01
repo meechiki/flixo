@@ -7,6 +7,28 @@ const app = fs.readFileSync('app.js', 'utf8');
 const helpers = app.slice(app.indexOf('function escapeHtml('), app.indexOf('// Paste your Firebase Credentials here:'));
 const render = app.slice(app.indexOf('function renderAdminInvestigatorCard('), app.indexOf('function adminResolveDispute('));
 
+for (const [status, expected] of [
+    ['suspended', 'จำลองคืนยอดผู้ซื้อ'],
+    ['resolved_refunded', 'คำตัดสินสิ้นสุด: บันทึกผลคืนเงิน'],
+    ['resolved_released', 'คำตัดสินสิ้นสุด: บันทึกผลปล่อยยอด'],
+    ['unknown', 'สถานะข้อพิพาทไม่ถูกต้อง']
+]) {
+    test(`admin card labels ${status} without implying a different payout`, () => {
+        const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+        const ticket = { id: 'ticket-1', roomId: 'room-1', status };
+        const context = vm.createContext({
+            document: { getElementById: () => card },
+            state: { disputes: [ticket], activeDisputeId: ticket.id, rooms: [], adminDisputeMessages: [] },
+            isFirebaseEnabled: false, MOCK_PHOTOS: { evidence: {} }, getCategoryLabel: () => 'other'
+        });
+        vm.runInContext(helpers + render + 'renderAdminInvestigatorCard()', context);
+        assert.match(card.innerHTML, new RegExp(expected));
+        if (status === 'unknown') {
+            assert.doesNotMatch(card.innerHTML, /คำตัดสินสิ้นสุด|data-admin-verdict/);
+        }
+    });
+}
+
 test('admin card escapes buyer and seller evidence and rejects unsafe image URLs', () => {
     const injected = '<img src=x onerror=alert(1)>';
     const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
