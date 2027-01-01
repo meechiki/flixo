@@ -22,7 +22,7 @@ function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferre
     let releaseAnalysis;
     const analysisGate = analysisDeferred ? new Promise(resolve => { releaseAnalysis = resolve; }) : null;
     const context = vm.createContext({
-        state, auth, isFirebaseEnabled: true, disputeEvidenceBase64: 'photo', disputeEvidenceKey: `${role}:room-1`, disputeFormRoomId: 'room-1',
+        state, auth, isFirebaseEnabled: true, chatMessagesLoadState: 'ready', disputeEvidenceBase64: 'photo', disputeEvidenceKey: `${role}:room-1`, disputeFormRoomId: 'room-1',
         document: { getElementById: el, querySelector: () => button },
         db: {
             collection() { return { doc() { return { id: 'ticket-1', collection() { return { doc() { return {}; } }; } }; } }; },
@@ -42,6 +42,27 @@ function setup({ role = 'buyer', fail = false, deferred = false, analysisDeferre
 }
 
 for (const role of ['buyer', 'seller']) {
+    for (const loadState of ['loading', 'error']) {
+        test(`${role}: ${loadState} chat history blocks dispute submission without losing evidence`, async () => {
+            const env = setup({ role });
+            env.context.chatMessagesLoadState = loadState;
+            await vm.runInContext('submitDispute()', env.context);
+            assert.equal(env.calls.commit, 0);
+            assert.equal(env.context.disputeEvidenceBase64, 'photo');
+            assert.equal(env.button.disabled, false);
+            assert.match(env.notices.at(-1)[0], /รอโหลดประวัติแชท/);
+        });
+    }
+    test(`${role}: chat history failure during dispute preparation cancels the write`, async () => {
+        const env = setup({ role, analysisDeferred: true });
+        const sending = vm.runInContext('submitDispute()', env.context);
+        env.context.chatMessagesLoadState = 'error';
+        env.releaseAnalysis();
+        await sending;
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.context.disputeEvidenceBase64, 'photo');
+        assert.match(env.notices.at(-1)[0], /ประวัติแชทเปลี่ยน/);
+    });
     test(`${role}: unverified account cannot submit a dispute directly`, async () => {
         const env = setup({ role });
         env.state.loggedInUser.kycStatus = 'unverified';
