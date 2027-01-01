@@ -2089,6 +2089,10 @@ function toggleArchiveRoom(roomId) {
         showToast('ไม่พบดีลนี้แล้ว กรุณาโหลดรายการใหม่', 'warning');
         return;
     }
+    if (![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์เก็บหรือเปิดดีลนี้', 'error');
+        return;
+    }
     const idx = state.archivedRooms.indexOf(roomId);
     let successMessage;
     if (idx > -1) {
