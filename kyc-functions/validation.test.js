@@ -75,6 +75,17 @@ test('recent KYC upload lock still blocks a second submission', async () => {
   await assert.rejects(s.api.kycSubmit({ auth: s.user, data: s.payload }), e => e.code === 'already-exists');
   assert.equal(s.files.size, 0);
 });
+test('small clock skew cannot bypass an active KYC upload lock', async () => {
+  const s = setup();
+  s.rows.set('statuses/owner-uid', { status: 'uploading', requestId: 'other-request', updatedAt: { toMillis: () => Date.now() + 1000 } });
+  await assert.rejects(s.api.kycSubmit({ auth: s.user, data: s.payload }), e => e.code === 'already-exists');
+  assert.equal(s.files.size, 0);
+});
+test('malformed KYC upload timestamp does not cause an internal error', async () => {
+  const s = setup();
+  s.rows.set('statuses/owner-uid', { status: 'uploading', requestId: 'old-request', updatedAt: { toMillis: 'invalid' } });
+  assert.equal((await s.api.kycSubmit({ auth: s.user, data: s.payload })).status, 'pending');
+});
 test('only a different privileged reviewer may approve, and replay is refused', async () => {
   const s = setup(); const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
   const data = { requestId, decision: 'approved', reviewed: true };
