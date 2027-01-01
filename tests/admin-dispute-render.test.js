@@ -7,6 +7,29 @@ const app = fs.readFileSync('app.js', 'utf8');
 const helpers = app.slice(app.indexOf('function escapeHtml('), app.indexOf('// Paste your Firebase Credentials here:'));
 const render = app.slice(app.indexOf('function renderAdminInvestigatorCard('), app.indexOf('function adminResolveDispute('));
 
+test('admin evidence attributes only actual participants to buyer and seller', () => {
+    const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    const ticket = { id: 'ticket-1', roomId: 'room-1', status: 'suspended' };
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', messages: [] };
+    const state = { disputes: [ticket], activeDisputeId: ticket.id, rooms: [room], adminDisputeMessages: [
+        { sender: 'buyer', text: 'buyer evidence' },
+        { sender: 'seller', text: 'seller evidence' },
+        { sender: 'stranger', text: 'unknown evidence' }
+    ] };
+    const context = vm.createContext({
+        document: { getElementById: () => card }, state,
+        isFirebaseEnabled: true, MOCK_PHOTOS: { evidence: {} }, getCategoryLabel: () => 'other'
+    });
+    vm.runInContext(helpers + render + 'renderAdminInvestigatorCard()', context);
+    assert.match(card.innerHTML, /\[ผู้ซื้อ\]:<\/span>\s*<span>buyer evidence/);
+    assert.match(card.innerHTML, /\[ผู้ขาย\]:<\/span>\s*<span>seller evidence/);
+    assert.match(card.innerHTML, /\[ไม่ทราบผู้ส่ง\]:<\/span>\s*<span>unknown evidence/);
+    state.rooms = [];
+    vm.runInContext('renderAdminInvestigatorCard()', context);
+    assert.doesNotMatch(card.innerHTML, /\[ผู้ขาย\]:|\[ผู้ซื้อ\]:/);
+    assert.match(card.innerHTML, /\[ไม่ทราบผู้ส่ง\]:/);
+});
+
 for (const [status, expected] of [
     ['suspended', 'จำลองคืนยอดผู้ซื้อ'],
     ['resolved_refunded', 'คำตัดสินสิ้นสุด: บันทึกผลคืนเงิน'],
