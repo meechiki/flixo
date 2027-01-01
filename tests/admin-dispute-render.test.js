@@ -7,6 +7,25 @@ const app = fs.readFileSync('app.js', 'utf8');
 const helpers = app.slice(app.indexOf('function escapeHtml('), app.indexOf('// Paste your Firebase Credentials here:'));
 const render = app.slice(app.indexOf('function renderAdminInvestigatorCard('), app.indexOf('function adminResolveDispute('));
 
+test('admin card keeps usable evidence when historical chat entries are malformed', () => {
+    const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    const ticket = { id: 'ticket-1', roomId: 'room-1', status: 'suspended' };
+    const messages = [null, { sender: 'buyer', text: { broken: true } }, { sender: 'seller', text: 'seller evidence' }];
+    const state = { disputes: [ticket], activeDisputeId: ticket.id,
+        rooms: [{ id: 'room-1', buyerId: 'buyer', sellerId: 'seller', messages }], adminDisputeMessages: messages };
+    const context = vm.createContext({ document: { getElementById: () => card }, state,
+        isFirebaseEnabled: true, MOCK_PHOTOS: { evidence: {} }, getCategoryLabel: () => 'other' });
+    vm.runInContext(helpers + render + 'renderAdminInvestigatorCard()', context);
+    assert.match(card.innerHTML, /ข้อความรูปแบบไม่ถูกต้องหรือว่างเปล่า/);
+    assert.match(card.innerHTML, /seller evidence/);
+    assert.doesNotMatch(card.innerHTML, /ส่งข้อเสนอรายการสินค้า/);
+    state.adminDisputeMessages = null;
+    vm.runInContext('renderAdminInvestigatorCard()', context);
+    assert.match(card.innerHTML, /ไม่มีประวัติแชทเจรจา/);
+    vm.runInContext('isFirebaseEnabled = false; renderAdminInvestigatorCard()', context);
+    assert.match(card.innerHTML, /seller evidence/);
+});
+
 test('admin evidence attributes only actual participants to buyer and seller', () => {
     const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
     const ticket = { id: 'ticket-1', roomId: 'room-1', status: 'suspended' };
