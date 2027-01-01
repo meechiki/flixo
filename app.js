@@ -3837,8 +3837,8 @@ function renderAdminInvestigatorCard() {
     let logsHtml = '';
     
     // Retrieve correct historical logs
-    const sourceMsgs = isFirebaseEnabled ? (state.adminDisputeMessages || []) : (activeRoom ? activeRoom.messages : []);
-    const validMsgs = sourceMsgs.filter(m => !m.isSystem && !m.isProposal);
+    const sourceMsgs = isFirebaseEnabled ? state.adminDisputeMessages : activeRoom?.messages;
+    const validMsgs = (Array.isArray(sourceMsgs) ? sourceMsgs : []).filter(m => m && typeof m === 'object' && !m.isSystem && !m.isProposal);
     
     if (isFirebaseEnabled && state.adminDisputeLogsState === 'loading') {
         logsHtml = '<div class="text-muted font-11 text-center" style="padding: 10px;">กำลังโหลดบทสนทนา…</div>';
@@ -3854,9 +3854,9 @@ function renderAdminInvestigatorCard() {
             const senderRoleText = isBuyerSender ? 'ผู้ซื้อ' : (isSellerSender ? 'ผู้ขาย' : 'ไม่ทราบผู้ส่ง');
             const senderClass = isBuyerSender ? 'sender-buyer' : (isSellerSender ? 'sender-seller' : '');
             
-            let msgText = m.text ? m.text.trim() : '';
+            let msgText = typeof m.text === 'string' ? m.text.trim() : '';
             if (!msgText && (m.imageBase64 || m.image)) msgText = '📷 [แนบรูปภาพหลักฐานในแชท]';
-            if (!msgText) msgText = '📦 [ส่งข้อเสนอรายการสินค้า]';
+            if (!msgText) msgText = '[ข้อความรูปแบบไม่ถูกต้องหรือว่างเปล่า]';
             
             const isHighlighted = msgText.includes('โกง') || msgText.includes('บล็อค') || msgText.includes('รหัส') || msgText.includes('ไม่ตอบ') || msgText.includes('คืนเงิน');
             
