@@ -3786,7 +3786,7 @@ function renderAdminPanel() {
     renderAdminInvestigatorCard();
 }
 
-// Select dispute to load its chat messages in real-time for the admin investigator card
+// Select dispute and load its chat history for the admin investigator card
 function adminSelectDispute(id) {
     if (isFirebaseEnabled && !hasAdminUiAccess()) return;
     const ticket = state.disputes.find(d => d.id === id);
@@ -3800,7 +3800,14 @@ function adminSelectDispute(id) {
     updateViews();
     if (ticket && isFirebaseEnabled) {
         // Query the specific room messages for the admin view
-        db.collection('rooms').doc(ticket.roomId).collection('messages').orderBy('clientTimestamp').get()
+        const onLogsError = err => {
+            if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess() || !state.disputes.some(d => d.id === id && d.roomId === ticket.roomId)) return;
+            console.error("Error loading dispute logs:", err);
+            state.adminDisputeLogsState = 'error';
+            updateViews();
+        };
+        try {
+            db.collection('rooms').doc(ticket.roomId).collection('messages').orderBy('clientTimestamp').get()
             .then(snapshot => {
                 if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess() || !state.disputes.some(d => d.id === id && d.roomId === ticket.roomId)) return;
                 let msgs = [];
@@ -3809,12 +3816,10 @@ function adminSelectDispute(id) {
                 state.adminDisputeLogsState = 'ready';
                 updateViews();
             })
-            .catch(err => {
-                if (request !== adminDisputeMessageRequest || state.loggedInUser !== sessionUser || state.activeDisputeId !== id || !hasAdminUiAccess() || !state.disputes.some(d => d.id === id && d.roomId === ticket.roomId)) return;
-                console.error("Error loading dispute logs:", err);
-                state.adminDisputeLogsState = 'error';
-                updateViews();
-            });
+            .catch(onLogsError);
+        } catch (err) {
+            onLogsError(err);
+        }
     }
 }
 
