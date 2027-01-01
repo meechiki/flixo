@@ -3881,20 +3881,22 @@ function renderAdminInvestigatorCard() {
             : `
             <div style="display: flex; gap: 8px; margin-top: 10px;">
                 <button class="btn-danger" data-admin-verdict="refund" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;">
-                    <i class="fa-solid fa-rotate-left"></i> คืนเงินผู้ซื้อ
+                    <i class="fa-solid fa-rotate-left"></i> จำลองคืนยอดผู้ซื้อ
                 </button>
                 <button class="btn-success" data-admin-verdict="release" style="flex: 1; border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12.5px;">
-                    <i class="fa-solid fa-check"></i> ปล่อยยอดผู้ขาย
+                    <i class="fa-solid fa-check"></i> จำลองปล่อยยอดผู้ขาย
                 </button>
             </div>
         `;
-    } else {
+    } else if (ticket.status === 'resolved_refunded' || ticket.status === 'resolved_released') {
         const label = ticket.status === 'resolved_refunded' ? 'บันทึกผลคืนเงิน' : 'บันทึกผลปล่อยยอด';
         actionsHtml = `
             <div class="alert-box alert-info text-center" style="margin-top: 10px; font-size: 12px;">
                 <i class="fa-solid fa-lock"></i> คำตัดสินสิ้นสุด: ${label}
             </div>
         `;
+    } else {
+        actionsHtml = '<div class="alert-box alert-warning">สถานะข้อพิพาทไม่ถูกต้อง กรุณาตรวจสอบข้อมูลก่อนดำเนินการ</div>';
     }
     
     const imgUrl = ticket.evidenceImg
