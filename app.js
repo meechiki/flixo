@@ -2678,7 +2678,7 @@ function renderActiveChatMessagesUI() {
         }
     });
     
-    chatMessages.innerHTML = messagesHtml;
+    chatMessages.innerHTML = messagesHtml || '<div class="empty-state" role="status">ยังไม่มีข้อความในดีลนี้ เริ่มพูดคุยหรือตรวจรายละเอียดดีลก่อนทำรายการ</div>';
     chatMessages.scrollTop = chatMessages.scrollHeight;
     
     if (typeof updateProposalUI === 'function') updateProposalUI();
