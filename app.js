@@ -3991,6 +3991,10 @@ function adminResolveDispute(disputeId, verdict) {
         showToast('เฉพาะผู้ดูแลระบบเท่านั้นที่บันทึกผลข้อพิพาทจำลองได้', 'error');
         return;
     }
+    if (verdict !== 'refund' && verdict !== 'release') {
+        showToast('ผลตัดสินข้อพิพาทไม่ถูกต้อง', 'error');
+        return;
+    }
     const ticket = state.disputes.find(d => d.id === disputeId);
     if (!ticket) return;
 
