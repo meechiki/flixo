@@ -3516,6 +3516,10 @@ async function submitDispute() {
             return;
         }
         if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) return;
+        if (!hasAdminUiAccess() && state.loggedInUser.kycStatus !== 'verified') {
+            showToast('สถานะยืนยันตัวตนเปลี่ยนแล้ว กรุณาตรวจสอบ KYC ก่อนส่งข้อพิพาท', 'error');
+            return;
+        }
         const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
         if (!currentRoom || currentRoom.escrowStatus !== 'held' || currentRoom.hasDispute) return;
         const reporterRole = activeRoom.buyerId === reporterId ? 'ผู้ซื้อ' : 'ผู้ขาย';
