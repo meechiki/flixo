@@ -69,6 +69,20 @@ test('local demo held deal cannot be deleted', () => {
     assert.equal(env.state.rooms.length, 1);
 });
 
+for (const role of ['stranger', null]) {
+    test(`unrelated ${String(role)} account cannot open menu or delete local deal`, () => {
+        const env = setup({ firebase: false, role });
+        if (role === null) env.state.loggedInUser = null;
+        vm.runInContext('openDealMenu({ stopPropagation() {} }, "room-1")', env.context);
+        vm.runInContext('deleteRoom("room-1")', env.context);
+        assert.equal(env.calls.menus.length, 0);
+        assert.equal(env.calls.confirms, 0);
+        assert.equal(env.state.rooms.length, 1);
+        assert.equal(env.state.disputes.length, 1);
+        assert.match(env.notices.at(-1)[0], /ไม่มีสิทธิ์ลบดีลนี้/);
+    });
+}
+
 for (const role of ['buyer', 'seller']) {
     test(`${role} can delete local demo deal despite corrupt saved preference`, () => {
         const env = setup({ firebase: false, role });
