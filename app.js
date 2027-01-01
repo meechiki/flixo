@@ -3987,6 +3987,10 @@ function adminResolveDispute(disputeId, verdict) {
         showToast('ยังตัดสินการโอนเงินจริงไม่ได้: ต้องตรวจธุรกรรมผ่านผู้ให้บริการและสิทธิ์แอดมินที่เซิร์ฟเวอร์', 'error');
         return;
     }
+    if (!hasAdminUiAccess()) {
+        showToast('เฉพาะผู้ดูแลระบบเท่านั้นที่บันทึกผลข้อพิพาทจำลองได้', 'error');
+        return;
+    }
     const ticket = state.disputes.find(d => d.id === disputeId);
     if (!ticket) return;
 
