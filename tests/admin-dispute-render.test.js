@@ -137,6 +137,21 @@ test('late chat query cannot replace a newly selected dispute', async () => {
     assert.equal(renders, 4);
 });
 
+test('admin dispute chat shows retry state when Firestore query fails immediately', () => {
+    const select = app.slice(app.indexOf('function adminSelectDispute('), app.indexOf('function renderAdminInvestigatorCard('));
+    const card = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    const state = { loggedInUser: { id: 'admin' }, activeDisputeId: null,
+        disputes: [{ id: 'ticket', roomId: 'room-1', status: 'suspended' }], rooms: [], adminDisputeMessages: [] };
+    const context = vm.createContext({ state, isFirebaseEnabled: true, adminDisputeMessageRequest: 0,
+        hasAdminUiAccess: () => true, updateViews() {}, console: { error() {} },
+        db: { collection() { throw Error('offline'); } }, document: { getElementById: () => card },
+        MOCK_PHOTOS: { evidence: {} }, getCategoryLabel: () => 'other' });
+    vm.runInContext(helpers + select + render + "adminSelectDispute('ticket'); renderAdminInvestigatorCard()", context);
+    assert.equal(state.adminDisputeLogsState, 'error');
+    assert.equal(state.adminDisputeMessages.length, 0);
+    assert.match(card.innerHTML, /โหลดบทสนทนาไม่สำเร็จ.*ลองอีกครั้ง/);
+});
+
 test('late chat query cannot restore messages after its ticket is removed', async () => {
     const select = app.slice(app.indexOf('function adminSelectDispute('), app.indexOf('function renderAdminInvestigatorCard('));
     let resolveQuery;
