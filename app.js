@@ -3473,6 +3473,10 @@ async function submitDispute() {
             showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
             return;
         }
+        if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+            showToast('รอโหลดประวัติแชทให้สำเร็จก่อนส่งข้อพิพาท กรุณาลองใหม่ในแชท', 'error');
+            return;
+        }
         
         const category = document.getElementById('dispute-category').value;
         const reasonInput = document.getElementById('dispute-reason').value.trim();
@@ -3518,6 +3522,10 @@ async function submitDispute() {
         if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) return;
         if (!hasAdminUiAccess() && state.loggedInUser.kycStatus !== 'verified') {
             showToast('สถานะยืนยันตัวตนเปลี่ยนแล้ว กรุณาตรวจสอบ KYC ก่อนส่งข้อพิพาท', 'error');
+            return;
+        }
+        if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+            showToast('ประวัติแชทเปลี่ยนระหว่างส่งข้อพิพาท กรุณาโหลดใหม่แล้วลองอีกครั้ง', 'error');
             return;
         }
         const currentRoom = state.rooms.find(r => r.id === activeRoom.id);
