@@ -51,6 +51,17 @@ test('closed deal cannot open dispute form', () => {
     assert.notEqual(env.el('modal-dispute').style.display, 'flex');
 });
 
+for (const role of ['buyer', 'seller']) for (const loadState of ['loading', 'error']) {
+    test(`${role}: ${loadState} chat history keeps dispute form closed`, () => {
+        const env = setup(role);
+        env.context.isFirebaseEnabled = true;
+        env.context.chatMessagesLoadState = loadState;
+        env.open();
+        assert.notEqual(env.el('modal-dispute').style.display, 'flex');
+        assert.match(env.notices.at(-1)[0], /รอโหลดประวัติแชท/);
+    });
+}
+
 test('image read error leaves a retry message', () => {
     const env = setup();
     env.open();
