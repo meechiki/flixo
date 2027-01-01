@@ -3464,6 +3464,11 @@ async function submitDispute() {
             showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อพิพาท', 'error');
             return;
         }
+        if (!hasAdminUiAccess() && sessionUser.kycStatus !== 'verified') {
+            showToast('กรุณายืนยันตัวตนก่อนส่งข้อพิพาท', 'error');
+            openKycModal();
+            return;
+        }
         if (activeRoom.escrowStatus !== 'held' || activeRoom.hasDispute) {
             showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
             return;
