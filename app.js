@@ -3471,8 +3471,8 @@ async function submitDispute() {
         
         const category = document.getElementById('dispute-category').value;
         const reasonInput = document.getElementById('dispute-reason').value.trim();
-        const contactChannel = document.getElementById('dispute-contact-channel') ? document.getElementById('dispute-contact-channel').value : 'chat';
         const contactDetail = document.getElementById('dispute-contact-detail') ? document.getElementById('dispute-contact-detail').value.trim() : '';
+        const contactPhone = contactDetail.replace(/[\s-]/g, '');
         
         if (!reasonInput) {
             alert('กรุณากรอกรายละเอียดเหตุผลข้อพิพาท');
@@ -3480,21 +3480,19 @@ async function submitDispute() {
             return;
         }
 
-        // Spec 1.3.3.2: a callback contact is mandatory when filing a dispute
-        // (phone number is the primary channel; email is allowed as an
-        // alternative), so the admin can always reach the reporting user.
+        // Spec 1.3.3.2: the admin needs a callback phone number for a dispute.
         if (!contactDetail) {
-            alert('กรุณาระบุช่องทางให้แอดมินติดต่อกลับ (เบอร์โทรศัพท์ หรือ Gmail/อีเมล)');
+            alert('กรุณาระบุเบอร์โทรศัพท์ให้แอดมินติดต่อกลับ');
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
             return;
         }
-        if (contactChannel === 'phone' && !/^0[0-9]{8,9}$/.test(contactDetail.replace(/[\s-]/g, ''))) {
+        if (!/^0[0-9]{8,9}$/.test(contactPhone)) {
             alert('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง (ขึ้นต้นด้วย 0 จำนวน 9-10 หลัก)');
             if (submitBtn) { submitBtn.innerHTML = originalBtnHtml; submitBtn.disabled = false; }
             return;
         }
 
-        const reason = contactDetail ? `${reasonInput}\n[ช่องทางติดต่อกลับ: ${contactChannel} -> ${contactDetail}]` : reasonInput;
+        const reason = `${reasonInput}\n[เบอร์โทรติดต่อกลับ: ${contactPhone}]`;
         
         // MANDATORY REAL EVIDENCE UPLOAD
         if (!disputeEvidenceBase64 || disputeFormRoomId !== activeRoom.id || disputeEvidenceKey !== `${reporterId}:${activeRoom.id}`) {
@@ -3506,7 +3504,7 @@ async function submitDispute() {
         
         // Queue for manual review without exposing chat or contact data to an AI API
         const messagesPool = isFirebaseEnabled ? state.activeRoomMessages : activeRoom.messages;
-        const aiAnalysis = await runAiDisputeClassification(messagesPool, reason, activeRoom.escrowAmount, category);
+        const aiAnalysis = await runAiDisputeClassification(messagesPool, activeRoom.escrowAmount);
         if (state.loggedInUser?.id !== reporterId || state.activeRoomId !== activeRoom.id) return;
         if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
             showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนส่งข้อพิพาท', 'error');
@@ -3639,7 +3637,7 @@ function getCategoryLabel(cat) {
 // Until a trusted server proxy and reviewed data handling exist, dispute
 // evidence stays in FLIXO. Do not send private chat or contact details to an
 // AI provider from the browser or manufacture a confidence score.
-async function runAiDisputeClassification(chatLogs, reason, amount, category) {
+async function runAiDisputeClassification(chatLogs, amount) {
     return {
         priority: 'UNREVIEWED',
         verdict: 'MANUAL_REVIEW',
