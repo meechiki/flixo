@@ -3998,15 +3998,18 @@ function adminResolveDispute(disputeId, verdict) {
     const ticket = state.disputes.find(d => d.id === disputeId);
     if (!ticket) return;
 
-    if (ticket.status === 'resolved_refunded' || ticket.status === 'resolved_released') {
-        showToast('❌ ข้อพิพาทนี้ถูกตัดสินไปแล้ว ไม่สามารถตัดสินซ้ำได้', 'error');
+    if (ticket.status !== 'suspended') {
+        showToast('ข้อพิพาทนี้ไม่ได้อยู่ระหว่างระงับ จึงบันทึกผลตัดสินไม่ได้', 'error');
+        return;
+    }
+
+    const activeRoom = state.rooms.find(r => r.id === ticket.roomId);
+    if (!activeRoom || activeRoom.escrowStatus !== 'suspended' || !activeRoom.hasDispute) {
+        showToast('สถานะดีลไม่ตรงกับข้อพิพาท กรุณาตรวจสอบข้อมูลก่อนตัดสิน', 'error');
         return;
     }
 
     if (confirm('ยืนยันคำตัดสินการจ่ายเงินนี้หรือไม่?')) {
-            const activeRoom = state.rooms.find(r => r.id === ticket.roomId);
-            if (!activeRoom) return;
-            
             activeRoom.status = 'closed';
             if (verdict === 'refund') {
                 ticket.status = 'resolved_refunded';
