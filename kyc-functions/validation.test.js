@@ -9,7 +9,7 @@ const first = '123456789012';
 const fixtureId = first + ((11 - [...first].reduce((s, n, i) => s + Number(n) * (13 - i), 0) % 11) % 10);
 test('rejects malformed, repeated and invalid checksum IDs', () => {
   assert.equal(validThaiId(fixtureId), true);
-  for (const value of ['', '0000000000000', '1111111111111', fixtureId.slice(0, 12), fixtureId.slice(0, 12) + ((Number(fixtureId[12]) + 1) % 10)]) assert.equal(validThaiId(value), false);
+  for (const value of ['', '0000000000000', '1111111111111', Number(fixtureId), fixtureId.slice(0, 12), fixtureId.slice(0, 12) + ((Number(fixtureId[12]) + 1) % 10)]) assert.equal(validThaiId(value), false);
 });
 test('identity requires verified auth, never an anonymous or unverified email', () => {
   assert.equal(identity(null), null);
@@ -56,6 +56,11 @@ test('failed image validation releases the submission lock without approving', a
   const s = setup();
   await assert.rejects(s.api.kycSubmit({ auth: s.user, data: { ...s.payload, selfie: 'not-an-image' } }), e => e.code === 'invalid-argument');
   assert.equal(s.rows.get('statuses/owner-uid').status, 'unverified'); assert.equal(s.files.size, 0);
+});
+test('numeric ID input returns a validation error without creating a KYC request', async () => {
+  const s = setup();
+  await assert.rejects(s.api.kycSubmit({ auth: s.user, data: { ...s.payload, idNumber: Number(fixtureId) } }), e => e.code === 'invalid-argument');
+  assert.equal(s.rows.size, 0);
 });
 test('only a different privileged reviewer may approve, and replay is refused', async () => {
   const s = setup(); const { requestId } = await s.api.kycSubmit({ auth: s.user, data: s.payload });
