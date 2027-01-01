@@ -53,8 +53,9 @@ exports.kycSubmit = onCall(opts, async request => {
   await database.runTransaction(async tx => {
     const s = (await tx.get(statusRef)).data();
     if (['pending', 'approved'].includes(s?.status)) throw new HttpsError('already-exists', 'มีคำขอรอตรวจหรือยืนยันแล้ว');
-    const uploadAge = Date.now() - (s?.updatedAt?.toMillis?.() ?? 0);
-    if (s?.status === 'uploading' && uploadAge >= 0 && uploadAge < 120000) throw new HttpsError('already-exists', 'กำลังส่งเอกสาร กรุณารอสักครู่');
+    const updatedAtMillis = typeof s?.updatedAt?.toMillis === 'function' ? s.updatedAt.toMillis() : NaN;
+    const uploadAge = Date.now() - updatedAtMillis;
+    if (s?.status === 'uploading' && Number.isFinite(uploadAge) && Math.abs(uploadAge) < 120000) throw new HttpsError('already-exists', 'กำลังส่งเอกสาร กรุณารอสักครู่');
     tx.set(statusRef, { status: 'uploading', requestId: requestRef.id, reason: '', updatedAt: FieldValue.serverTimestamp() });
   });
   const paths = [`evidence/${uid}/${requestRef.id}/id.jpg`, `evidence/${uid}/${requestRef.id}/selfie.jpg`];
