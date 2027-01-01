@@ -1957,6 +1957,10 @@ function openDealMenu(e, roomId) {
     const isArchived = state.archivedRooms.includes(roomId);
     const isClosed = state.closedRooms.includes(roomId);
     const room = state.rooms.find(r => r.id === roomId);
+    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์จัดการดีลนี้', 'error');
+        return;
+    }
     const canClose = room && room.escrowStatus === 'released';
     
     const menu = document.createElement('div');
@@ -4461,6 +4465,10 @@ function deleteRoom(roomId) {
     }
 
     const room = state.rooms.find(r => r.id === roomId);
+    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์ลบดีลนี้', 'error');
+        return;
+    }
     if (room && (room.escrowStatus === 'held' || room.escrowStatus === 'suspended')) {
         showToast('❌ ไม่สามารถลบดีลที่มีเงินกักเก็บอยู่ในระบบ Escrow ได้ กรุณาปล่อยเงินหรือแก้ไขข้อพิพาทให้เสร็จก่อน', 'error');
         return;
