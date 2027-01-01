@@ -774,7 +774,7 @@ body:not(.dark-mode) .btn-show-archived:hover {
 /* Proposal Cards in Chat */
 .cart-proposal {
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius-sm); overflow: hidden; width: 320px;
+    border-radius: var(--radius-sm); overflow: hidden; width: min(320px, 100%); box-sizing: border-box;
     box-shadow: var(--shadow-sm);
 }
 .proposal-banner {
@@ -784,6 +784,9 @@ body:not(.dark-mode) .btn-show-archived:hover {
 .proposal-item-box { padding: 16px; display: flex; gap: 16px; }
 .proposal-img img { width: 72px; height: 72px; border-radius: 8px; border: 1px solid var(--border); object-fit: cover; }
 .proposal-footer { padding: 16px; border-top: 1px solid var(--border); background: var(--surface-2); }
+.proposal-info { min-width: 0; overflow-wrap: anywhere; }
+.proposal-btn-group { flex-wrap: wrap; }
+.proposal-btn-group > button { min-width: 0; overflow-wrap: anywhere; }
 
 /* Right Panel (Escrow details) */
 .section-title { margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
