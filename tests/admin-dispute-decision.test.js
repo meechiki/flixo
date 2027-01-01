@@ -10,16 +10,17 @@ function setup(firebaseEnabled, admin = true) {
     const ticket = { id: 'dispute-1', roomId: 'room-1', status: 'suspended', amount: 400 };
     const room = { id: 'room-1', status: 'open', escrowStatus: 'suspended', hasDispute: true, escrowAmount: 400, messages: [] };
     const notices = [];
+    const confirmations = [];
     let writes = 0;
     const context = vm.createContext({
         isFirebaseEnabled: firebaseEnabled,
         state: { disputes: [ticket], rooms: [room] },
         hasAdminUiAccess: () => admin,
         db: { collection() { writes++; throw Error('Unexpected Firestore write'); } },
-        showToast: (...args) => notices.push(args), confirm: () => true, getFormattedTime: () => 'now', updateViews() {}, Date
+        showToast: (...args) => notices.push(args), confirm: message => { confirmations.push(message); return true; }, getFormattedTime: () => 'now', updateViews() {}, Date
     });
     vm.runInContext(code, context);
-    return { context, ticket, room, notices, writes: () => writes };
+    return { context, ticket, room, notices, confirmations, writes: () => writes };
 }
 
 for (const verdict of ['refund', 'release']) {
@@ -46,6 +47,7 @@ for (const verdict of ['refund', 'release']) {
         assert.match(env.ticket.status, /^resolved_/);
         assert.match(env.room.escrowMoneyState, /จำลอง/);
         assert.match(env.room.messages[0].text, /ไม่มีการโอนเงินจริง/);
+        assert.match(env.confirmations[0], /จำลอง.*ไม่มีการโอนเงินจริง/);
         assert.equal(env.writes(), 0);
     });
 }
@@ -97,3 +99,16 @@ test('local admin cannot resolve a room without an active dispute flag', () => {
     assert.equal(env.room.messages.length, 0);
     assert.match(env.notices[0][0], /สถานะดีลไม่ตรง/);
 });
+
+for (const amount of [undefined, NaN, 0, 401]) {
+    test(`local admin rejects mismatched or invalid room amount ${String(amount)}`, () => {
+        const env = setup(false);
+        env.room.escrowAmount = amount;
+        env.context.adminResolveDispute('dispute-1', 'release');
+        assert.equal(env.ticket.status, 'suspended');
+        assert.equal(env.room.status, 'open');
+        assert.equal(env.room.messages.length, 0);
+        assert.equal(env.confirmations.length, 0);
+        assert.match(env.notices[0][0], /ยอดในดีลไม่ตรง/);
+    });
+}
