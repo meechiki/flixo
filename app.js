@@ -3275,6 +3275,10 @@ function triggerOpenDisputeModal(roomId) {
         showToast('ดีลนี้ไม่เปิดให้สร้างข้อพิพาทใหม่', 'warning');
         return;
     }
+    if (isFirebaseEnabled && chatMessagesLoadState !== 'ready') {
+        showToast('รอโหลดประวัติแชทให้สำเร็จก่อนเปิดข้อพิพาท กรุณาลองใหม่ในแชท', 'error');
+        return;
+    }
     const isAdmin = hasAdminUiAccess();
     if (!isAdmin && state.loggedInUser.kycStatus !== 'verified') {
         alert('สมาชิกต้องยืนยันตัวตน (e-KYC) สำเร็จก่อนสร้างตั๋วพิพาทร้องเรียน');
