@@ -2063,6 +2063,10 @@ function setRoomNickname(roomId) {
 
 function togglePinRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนปักหมุดดีล', 'error');
+        return;
+    }
     const room = state.rooms.find(r => r.id === roomId);
     if (!room) {
         showToast('ไม่พบดีลนี้แล้ว กรุณาโหลดรายการใหม่', 'warning');
