@@ -3188,7 +3188,7 @@ function handleReceiptEvidenceSelect(event) {
         if (label) label.textContent = 'ตรวจของครบแล้ว & จบดีลจำลอง';
         showToast('📸 แนบภาพสำเร็จ กดอีกครั้งเพื่อจบดีลจำลอง', 'success');
     }, function() {
-        if (request !== receiptEvidenceRequest) return;
+        if (request !== receiptEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         showToast('อ่านภาพที่ได้รับไม่สำเร็จ กรุณาเลือกภาพใหม่', 'error');
     });
 }
@@ -4291,7 +4291,7 @@ function handleShipEvidenceSelect(event) {
         if (wrap) wrap.style.display = 'block';
         if (label) label.textContent = 'เปลี่ยนภาพสภาพสินค้า';
     }, function() {
-        if (request !== shipEvidenceRequest) return;
+        if (request !== shipEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         if (label) label.textContent = 'แนบภาพสภาพสินค้า';
         showToast('อ่านภาพไม่สำเร็จ กรุณาเลือกใหม่', 'error');
     });
