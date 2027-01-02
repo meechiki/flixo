@@ -89,6 +89,25 @@ test('seller cannot send an offer missing product details', async () => {
     assert.equal(env.el('prop-desc').value, '   ');
 });
 
+for (const invalidPrice of ['500abc', '1,23', '1.234', '0', '999999999999999999']) {
+    test(`seller cannot send a malformed price: ${invalidPrice}`, async () => {
+        const env = setup();
+        env.el('prop-price').value = invalidPrice;
+        await vm.runInContext('sendProductProposal()', env.context);
+        assert.equal(env.calls.commit, 0);
+        assert.equal(env.el('prop-price').value, invalidPrice);
+        assert.match(env.notices.at(-1)[0], /ราคาให้ถูกต้อง/);
+    });
+}
+
+test('seller can submit a comma-grouped price with two decimal places', async () => {
+    const env = setup();
+    env.el('prop-price').value = '1,500.50';
+    await vm.runInContext('sendProductProposal()', env.context);
+    assert.equal(env.calls.commit, 1);
+    assert.equal(env.room.escrowAmount, 1500.5);
+});
+
 test('buyer-authored fake proposal does not block the real seller form', async () => {
     const env = setup();
     env.state.activeRoomMessages = [{ sender: 'buyer', isProposal: true, proposal: { name: 'fake', price: 50 } }];
