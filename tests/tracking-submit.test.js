@@ -105,3 +105,13 @@ test('seller image read failure explains retry and cannot submit tracking', asyn
     assert.equal(env.room.trackingNumber, undefined);
     assert.match(env.notices[0][0], /อ่านภาพไม่สำเร็จ/);
 });
+
+test('seller image error from previous deal does not change current deal UI', () => {
+    const env = setup({ firebaseEnabled: false });
+    env.select();
+    env.state.activeRoomId = 'room-2';
+    env.el('ship-evidence-btn-label').textContent = 'current deal';
+    env.callbacks[0].fail();
+    assert.equal(env.el('ship-evidence-btn-label').textContent, 'current deal');
+    assert.equal(env.notices.length, 0);
+});
