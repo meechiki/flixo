@@ -2063,8 +2063,13 @@ function setRoomNickname(roomId) {
 
 function togglePinRoom(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
-    if (!state.loggedInUser || !state.rooms.some(r => r.id === roomId)) {
+    const room = state.rooms.find(r => r.id === roomId);
+    if (!room) {
         showToast('ไม่พบดีลนี้แล้ว กรุณาโหลดรายการใหม่', 'warning');
+        return;
+    }
+    if (![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์ปักหมุดดีลนี้', 'error');
         return;
     }
     const idx = state.pinnedRooms.indexOf(roomId);
