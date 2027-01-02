@@ -4664,7 +4664,10 @@ function openRenamePartnerModal(roomId) {
     const roomIdEl = document.getElementById('rename-partner-room-id');
     
     if (input) input.value = currentNick;
-    if (roomIdEl) roomIdEl.value = roomId;
+    if (roomIdEl) {
+        roomIdEl.value = roomId;
+        roomIdEl.dataset.openedBy = state.loggedInUser.id;
+    }
     
     openModal('modal-rename-partner');
     setTimeout(() => { if (input) input.focus(); }, 100);
@@ -4682,7 +4685,8 @@ function submitPartnerNickname() {
     const roomId = roomIdEl.value;
     const input = document.getElementById('rename-partner-input');
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id) ||
+        (roomIdEl.dataset.openedBy && roomIdEl.dataset.openedBy !== state.loggedInUser.id)) {
         closeModal('modal-rename-partner');
         showToast('ดีลหรือสิทธิ์บัญชีเปลี่ยนแล้ว กรุณาเปิดดีลใหม่ก่อนตั้งชื่อคู่ค้า', 'error');
         return;
@@ -4705,7 +4709,8 @@ function clearPartnerNickname() {
     if (!roomIdEl) return;
     const roomId = roomIdEl.value;
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id) ||
+        (roomIdEl.dataset.openedBy && roomIdEl.dataset.openedBy !== state.loggedInUser.id)) {
         closeModal('modal-rename-partner');
         showToast('ดีลหรือสิทธิ์บัญชีเปลี่ยนแล้ว กรุณาเปิดดีลใหม่ก่อนคืนชื่อคู่ค้า', 'error');
         return;
