@@ -11,6 +11,8 @@ function kycError(error) {
 function stopKycSession() {
     clearInterval(kycState.timer);
     kycState.generation++;
+    kycState.busy = false;
+    kycState.reviewBusy = false;
     kycState.status = 'unverified';
     kycState.reason = '';
     kycState.images = {};
@@ -18,10 +20,13 @@ function stopKycSession() {
     kycState.isAdmin = false;
     kycState.serviceError = '';
     kycState.serviceChecked = false;
+    kycState.queueLoading = false;
+    kycState.queueRequest = (kycState.queueRequest || 0) + 1;
     document.querySelectorAll('#modal-kyc img').forEach(img => img.removeAttribute('src'));
     document.getElementById('kyc-form').reset();
     document.getElementById('modal-kyc').style.display = 'none';
     document.getElementById('modal-kyc-review').style.display = 'none';
+    document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
     clearKycEvidence();
 }
 function startKycSession() {
@@ -37,27 +42,45 @@ function startKycSession() {
 }
 async function refreshKycStatus() {
     const generation = kycState.generation;
+    const request = kycState.statusRequest = (kycState.statusRequest || 0) + 1;
+    const wasAdmin = kycState.isAdmin;
     try {
         const result = await kycCall('kycStatus');
-        if (generation !== kycState.generation || !state.loggedInUser) return;
+        if (generation !== kycState.generation || request !== kycState.statusRequest || !state.loggedInUser) return;
         kycState.status = result.status;
         kycState.submissionId = result.requestId;
         kycState.reason = result.reason || '';
         kycState.serviceError = '';
         kycState.serviceChecked = true;
         const token = await auth.currentUser.getIdTokenResult();
-        if (generation !== kycState.generation) return;
+        if (generation !== kycState.generation || request !== kycState.statusRequest) return;
         kycState.isAdmin = token.claims.kycAdmin === true;
         if (kycState.isAdmin) {
-            document.getElementById('tab-admin').style.display = '';
             refreshKycQueue();
         }
     } catch (error) {
-        if (generation !== kycState.generation) return;
+        if (generation !== kycState.generation || request !== kycState.statusRequest) return;
         kycState.status = 'unverified';
+        kycState.isAdmin = false;
         kycState.serviceError = kycError(error);
         kycState.serviceChecked = true;
     }
+    const adminTab = document.getElementById('tab-admin');
+    if (wasAdmin && !kycState.isAdmin) {
+        kycState.reviewGeneration = (kycState.reviewGeneration || 0) + 1;
+        state.kycQueue = [];
+        kycState.cursor = null;
+        kycState.queueLoading = false;
+        kycState.queueError = '';
+        kycState.reviewBusy = false;
+        document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
+        clearKycEvidence();
+        document.getElementById('modal-kyc-review').style.display = 'none';
+    }
+    if (!kycState.isAdmin && typeof listenToAdminDisputes === 'function') listenToAdminDisputes(false);
+    if (wasAdmin !== kycState.isAdmin && state.loggedInUser && typeof initRealtimeListeners === 'function') initRealtimeListeners();
+    if (adminTab) adminTab.style.display = kycState.isAdmin ? 'flex' : 'none';
+    if (!kycState.isAdmin && state.activeTab === 'admin') changeAppTab('dashboard');
     if (state.loggedInUser) renderProfileKyc();
     if (document.getElementById('modal-kyc').style.display === 'flex') renderKycStep();
 }
@@ -67,6 +90,9 @@ function applyRealKycStatus() {
 }
 function openKycModal() {
     if (kycState.busy) return;
+    kycState.serviceChecked = false;
+    kycState.serviceError = '';
+    kycState.status = 'unverified';
     document.getElementById('kyc-form').reset();
     kycState.images = {};
     kycState.versions = {};
@@ -112,7 +138,7 @@ function renderKycStep() {
     document.getElementById('kyc-next').hidden = statusOnly || needsLogin || unavailable || kycState.step === 3;
     document.getElementById('kyc-submit').hidden = statusOnly || needsLogin || unavailable || kycState.step !== 3;
     document.getElementById('kyc-login').hidden = statusOnly || !needsLogin;
-    document.getElementById('kyc-submit').disabled = kycState.busy || Boolean(kycState.serviceError);
+    document.getElementById('kyc-submit').disabled = kycState.busy || needsLogin || unavailable || statusOnly;
     document.getElementById('kyc-submit').textContent = kycState.busy ? 'กำลังส่งเอกสาร…' : 'ส่งยืนยันตัวตน';
     document.getElementById('kyc-close').disabled = kycState.busy;
     document.getElementById('kyc-back').disabled = kycState.busy;
@@ -173,6 +199,11 @@ function kycValidId(value) {
     return (11 - [...value.slice(0, 12)].reduce((sum, n, i) => sum + Number(n) * (13 - i), 0) % 11) % 10 === Number(value[12]);
 }
 async function handleKycFileSelect(event, type) {
+    if (!auth?.currentUser || auth.currentUser.isAnonymous || !kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
+        event.target.value = '';
+        document.getElementById('kyc-error').textContent = 'ระบบยังไม่เปิดรับเอกสาร กรุณาตรวจสอบสถานะอีกครั้ง';
+        return;
+    }
     const file = event.target.files[0];
     const key = type === 'id-card' ? 'idCard' : 'selfie';
     const version = (kycState.versions[key] || 0) + 1;
@@ -210,6 +241,10 @@ async function handleKycFileSelect(event, type) {
 }
 async function submitKyc() {
     if (kycState.busy) return;
+    if (!auth?.currentUser || auth.currentUser.isAnonymous || !kycState.serviceChecked || kycState.serviceError || ['approved', 'pending', 'uploading'].includes(kycState.status)) {
+        document.getElementById('kyc-error').textContent = 'ระบบยังไม่เปิดรับเอกสาร กรุณาตรวจสอบสถานะอีกครั้ง';
+        return;
+    }
     if (!document.getElementById('kyc-consent').checked) {
         document.getElementById('kyc-error').textContent = 'กรุณาอ่านและรับทราบการใช้ข้อมูลก่อนส่ง'; return;
     }
@@ -223,72 +258,134 @@ async function submitKyc() {
         document.querySelectorAll('#modal-kyc img').forEach(img => img.removeAttribute('src'));
         document.getElementById('kyc-error').textContent = '';
         renderProfileKyc();
-    } catch (error) { document.getElementById('kyc-error').textContent = kycError(error); }
-    finally { kycState.busy = false; renderKycStep(); }
+    } catch (error) {
+        if (generation === kycState.generation && state.loggedInUser) document.getElementById('kyc-error').textContent = kycError(error);
+    } finally {
+        if (generation === kycState.generation) {
+            kycState.busy = false;
+            renderKycStep();
+        }
+    }
 }
 async function refreshKycQueue(next = false) {
+    if (!kycState.isAdmin) return;
     const generation = kycState.generation;
+    const reviewGeneration = kycState.reviewGeneration || 0;
+    const request = kycState.queueRequest = (kycState.queueRequest || 0) + 1;
+    const cursor = next ? kycState.cursor : null;
+    kycState.queueLoading = true;
+    kycState.queueError = '';
+    state.kycQueue = [];
+    renderAdminPanel();
     try {
-        const result = await kycCall('kycList', { cursor: next ? kycState.cursor : null });
-        if (generation !== kycState.generation) return;
+        const result = await kycCall('kycList', { cursor });
+        if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || request !== kycState.queueRequest || !kycState.isAdmin) return;
         state.kycQueue = result.items.map(item => ({ ...item, status: 'pending' }));
         kycState.cursor = result.cursor;
         kycState.queueError = '';
     } catch (error) {
-        if (generation !== kycState.generation) return;
-        state.kycQueue = []; kycState.queueError = kycError(error);
+        if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || request !== kycState.queueRequest || !kycState.isAdmin) return;
+        state.kycQueue = []; kycState.cursor = null; kycState.queueError = kycError(error);
     }
+    kycState.queueLoading = false;
     renderAdminPanel();
 }
 function renderKycQueue() {
     const body = document.getElementById('admin-kyc-queue-tbody');
+    const loading = Boolean(kycState.queueLoading);
+    document.getElementById('kyc-queue-status').textContent = loading ? 'กำลังโหลดคำขอ KYC…' : kycState.queueError || '';
+    document.getElementById('kyc-queue-refresh').disabled = loading;
     body.replaceChildren();
     if (!state.kycQueue.length) {
         const cell = body.insertRow().insertCell(); cell.colSpan = 5;
-        cell.textContent = kycState.queueError || 'ไม่มีคำขอที่รอตรวจสอบ';
+        cell.textContent = loading ? 'กำลังโหลดคำขอ KYC…' : kycState.queueError || 'ไม่มีคำขอที่รอตรวจสอบ';
     }
     for (const request of state.kycQueue) {
         const row = body.insertRow();
         for (const text of [request.fullName, new Date(request.submittedAt).toLocaleString('th-TH'), 'บัตรและภาพถ่าย', 'รอตรวจโดยผู้ดูแล']) row.insertCell().textContent = text;
         const button = document.createElement('button'); button.className = 'btn-secondary btn-sm'; button.textContent = 'ตรวจเอกสาร';
+        button.disabled = loading;
         button.onclick = () => openKycReview(request.id); row.insertCell().append(button);
     }
     document.getElementById('kyc-queue-next').hidden = !kycState.cursor;
+    document.getElementById('kyc-queue-next').disabled = loading;
 }
 function clearKycEvidence() {
+    kycState.evidenceRequest = (kycState.evidenceRequest || 0) + 1;
     document.querySelectorAll('#modal-kyc-review figure').forEach(el => el.classList.remove('expanded'));
     document.querySelectorAll('#modal-kyc-review img').forEach(img => img.removeAttribute('src'));
     document.getElementById('kyc-evidence-id')?.replaceChildren();
     document.getElementById('kyc-evidence-name')?.replaceChildren();
+    document.getElementById('kyc-reviewed').checked = false;
+    document.getElementById('kyc-reviewed-label').textContent = 'ฉันตรวจข้อมูลและหลักฐานครบแล้ว';
+    document.getElementById('kyc-approve-button').disabled = false;
+    kycState.evidenceIncomplete = false;
+    document.getElementById('kyc-reject-reason').value = '';
+    document.getElementById('kyc-review-error').textContent = '';
+    document.getElementById('kyc-review-status').textContent = '';
     kycState.requestId = null;
 }
 async function openKycReview(id) {
+    if (!kycState.isAdmin) return;
     clearKycEvidence();
+    const request = kycState.evidenceRequest;
     const generation = kycState.generation;
+    const reviewGeneration = kycState.reviewGeneration || 0;
     try {
         const d = await kycCall('kycEvidence', { requestId: id });
-        if (generation !== kycState.generation) return;
-        kycState.requestId = id;
+        if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || request !== kycState.evidenceRequest || !kycState.isAdmin) return;
+        if (!d || !Array.isArray(d.images) || d.images.length !== 2 || !d.images.every(src => typeof src === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) || !d.fullName || !d.idNumber) throw new Error('Incomplete KYC evidence');
         document.getElementById('kyc-evidence-name').textContent = d.fullName;
         document.getElementById('kyc-evidence-id').textContent = d.idNumber;
         d.images.forEach((src, i) => { document.getElementById(`kyc-evidence-${i}`).src = src; });
         document.getElementById('kyc-reviewed').checked = false;
         document.getElementById('kyc-reject-reason').value = '';
         document.getElementById('kyc-review-error').textContent = '';
+        kycState.requestId = id;
         openModal('modal-kyc-review');
-    } catch (error) { showToast(kycError(error), 'error'); }
+    } catch (error) {
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && request === kycState.evidenceRequest && kycState.isAdmin) {
+            clearKycEvidence();
+            if (error.code === 'functions/failed-precondition' || error.code === 'failed-precondition') {
+                kycState.evidenceIncomplete = true;
+                kycState.requestId = id;
+                document.getElementById('kyc-reviewed-label').textContent = 'ฉันตรวจแล้วว่าหลักฐานไม่ครบ และจะขอให้ส่งใหม่';
+                document.getElementById('kyc-approve-button').disabled = true;
+                document.getElementById('kyc-review-error').textContent = 'หลักฐานไม่ครบ: อนุมัติไม่ได้ กรุณาระบุเหตุผลแล้วขอให้ส่งใหม่';
+                openModal('modal-kyc-review');
+            } else showToast(kycError(error), 'error');
+        }
+    }
 }
 async function adminResolveKyc(approve) {
-    if (kycState.reviewBusy) return;
+    if (kycState.reviewBusy || !kycState.isAdmin || !kycState.requestId) return;
+    if (approve && kycState.evidenceIncomplete) return;
+    const reviewed = document.getElementById('kyc-reviewed').checked;
+    const reason = document.getElementById('kyc-reject-reason').value.trim();
+    const errorBox = document.getElementById('kyc-review-error');
+    if (!reviewed) { errorBox.textContent = 'กรุณาตรวจหลักฐานและยืนยันก่อนบันทึกผล'; return; }
+    if (!approve && (reason.length < 5 || reason.length > 500)) { errorBox.textContent = 'กรุณาระบุจุดที่ต้องแก้ไขอย่างน้อย 5 ตัวอักษร'; return; }
+    errorBox.textContent = '';
+    const generation = kycState.generation;
+    const reviewGeneration = kycState.reviewGeneration || 0;
+    const requestId = kycState.requestId;
     kycState.reviewBusy = true;
+    document.getElementById('kyc-review-status').textContent = 'กำลังบันทึกผลตรวจ…';
     document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = true);
     try {
-        await kycCall('kycResolve', { requestId: kycState.requestId, decision: approve ? 'approved' : 'rejected', reason: document.getElementById('kyc-reject-reason').value.trim(), reviewed: document.getElementById('kyc-reviewed').checked });
-        closeModal('modal-kyc-review'); clearKycEvidence(); await refreshKycQueue();
-        showToast('บันทึกผลตรวจแล้ว', 'success');
-    } catch (error) { document.getElementById('kyc-review-error').textContent = kycError(error); }
+        await kycCall('kycResolve', { requestId, decision: approve ? 'approved' : 'rejected', reason, reviewed });
+        if (generation !== kycState.generation || reviewGeneration !== (kycState.reviewGeneration || 0) || !kycState.isAdmin || kycState.requestId !== requestId) return;
+        closeModal('modal-kyc-review'); await refreshKycQueue();
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) showToast('บันทึกผลตรวจแล้ว', 'success');
+    } catch (error) {
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) document.getElementById('kyc-review-error').textContent = kycError(error);
+    }
     finally {
-        kycState.reviewBusy = false;
-        document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
+        if (generation === kycState.generation && reviewGeneration === (kycState.reviewGeneration || 0) && kycState.isAdmin) {
+            kycState.reviewBusy = false;
+            document.getElementById('kyc-review-status').textContent = '';
+            document.querySelectorAll('#modal-kyc-review button').forEach(button => button.disabled = false);
+            document.getElementById('kyc-approve-button').disabled = Boolean(kycState.evidenceIncomplete);
+        }
     }
 }

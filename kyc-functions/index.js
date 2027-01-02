@@ -21,6 +21,11 @@ function requireAdmin(request) {
   return uid;
 }
 function bucket() { return getStorage().bucket(process.env.KYC_BUCKET); }
+function hasExpectedEvidence(record, id) {
+  return typeof record?.uid === 'string' && Array.isArray(record.paths) && record.paths.length === 2 &&
+    record.paths[0] === `evidence/${record.uid}/${id}/id.jpg` &&
+    record.paths[1] === `evidence/${record.uid}/${id}/selfie.jpg`;
+}
 function publicStatus(data) {
   return { status: data?.status || 'unverified', requestId: data?.requestId || null, reason: data?.reason || '', updatedAt: data?.updatedAt?.toMillis?.() || null };
 }
@@ -48,7 +53,9 @@ exports.kycSubmit = onCall(opts, async request => {
   await database.runTransaction(async tx => {
     const s = (await tx.get(statusRef)).data();
     if (['pending', 'approved'].includes(s?.status)) throw new HttpsError('already-exists', 'มีคำขอรอตรวจหรือยืนยันแล้ว');
-    if (s?.status === 'uploading' && Date.now() - s.updatedAt.toMillis() < 120000) throw new HttpsError('already-exists', 'กำลังส่งเอกสาร กรุณารอสักครู่');
+    const updatedAtMillis = typeof s?.updatedAt?.toMillis === 'function' ? s.updatedAt.toMillis() : NaN;
+    const uploadAge = Date.now() - updatedAtMillis;
+    if (s?.status === 'uploading' && Number.isFinite(uploadAge) && Math.abs(uploadAge) < 120000) throw new HttpsError('already-exists', 'กำลังส่งเอกสาร กรุณารอสักครู่');
     tx.set(statusRef, { status: 'uploading', requestId: requestRef.id, reason: '', updatedAt: FieldValue.serverTimestamp() });
   });
   const paths = [`evidence/${uid}/${requestRef.id}/id.jpg`, `evidence/${uid}/${requestRef.id}/selfie.jpg`];
@@ -87,6 +94,9 @@ exports.kycEvidence = onCall(opts, async request => {
   const ref = database.doc(`requests/${id}`);
   const d = (await ref.get()).data();
   if (!d || d.status !== 'pending') throw new HttpsError('not-found', 'ไม่มีคำขอรอตรวจ');
+  if (!hasExpectedEvidence(d, id)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
+  const exists = await Promise.all(d.paths.map(path => bucket().file(path).exists()));
+  if (exists.some(([present]) => !present)) throw new HttpsError('failed-precondition', 'ไฟล์หลักฐานยืนยันตัวตนไม่ครบ');
   const images = [];
   for (const path of d.paths) images.push('data:image/jpeg;base64,' + (await bucket().file(path).download())[0].toString('base64'));
   await database.collection('audit').add({ action: 'view', requestId: id, reviewer, at: FieldValue.serverTimestamp() });
@@ -97,9 +107,17 @@ exports.kycResolve = onCall(opts, async request => {
   const d = request.data || {};
   if (!validDecision(d) || d.reviewed !== true) throw new HttpsError('invalid-argument', 'ตรวจสอบหลักฐานและระบุเหตุผลเมื่อปฏิเสธ');
   const ref = database.doc(`requests/${d.requestId}`);
+  const evidence = (await ref.get()).data();
+  if (!evidence || evidence.status !== 'pending') throw new HttpsError('failed-precondition', 'คำขอนี้ได้รับการตัดสินแล้ว');
+  if (d.decision === 'approved') {
+    if (!hasExpectedEvidence(evidence, d.requestId)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
+    const exists = await Promise.all(evidence.paths.map(path => bucket().file(path).exists()));
+    if (exists.some(([present]) => !present)) throw new HttpsError('failed-precondition', 'ไฟล์หลักฐานยืนยันตัวตนไม่ครบ');
+  }
   await database.runTransaction(async tx => {
     const record = (await tx.get(ref)).data();
     if (!record || record.status !== 'pending') throw new HttpsError('failed-precondition', 'คำขอนี้ได้รับการตัดสินแล้ว');
+    if (d.decision === 'approved' && !hasExpectedEvidence(record, d.requestId)) throw new HttpsError('failed-precondition', 'หลักฐานยืนยันตัวตนไม่ครบ');
     if (record.uid === reviewer) throw new HttpsError('permission-denied', 'ไม่สามารถตรวจคำขอของตนเอง');
     const reason = d.decision === 'rejected' ? d.reason.trim() : '';
     tx.update(ref, { status: d.decision, reason, reviewer, reviewedAt: FieldValue.serverTimestamp() });

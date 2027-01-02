@@ -1,6 +1,6 @@
 'use strict';
 function validThaiId(value) {
-  if (!/^[1-9]\d{12}$/.test(value || '') || /^(\d)\1{12}$/.test(value)) return false;
+  if (typeof value !== 'string' || !/^[1-9]\d{12}$/.test(value) || /^(\d)\1{12}$/.test(value)) return false;
   const sum = [...value.slice(0, 12)].reduce((n, digit, i) => n + Number(digit) * (13 - i), 0);
   return (11 - sum % 11) % 10 === Number(value[12]);
 }
