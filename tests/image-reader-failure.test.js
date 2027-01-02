@@ -25,3 +25,27 @@ for (const failure of ['reader constructor', 'file read', 'image constructor']) 
         assert.equal(errors.length, 1);
     });
 }
+
+for (const [width, output, expectedSuccess] of [
+    [0, 'data:image/jpeg;base64,AAAA', false],
+    [100, 'data:,', false],
+    [100, 'data:image/jpeg;base64,AAAA', true]
+]) {
+    test(`image helper ${expectedSuccess ? 'accepts' : 'rejects'} resized output ${width} ${output}`, () => {
+        const errors = [];
+        const images = [];
+        class Reader { readAsDataURL() { this.onload({ target: { result: 'image bytes' } }); } }
+        class ImageStub {
+            constructor() { this.width = width; this.height = 100; }
+            set src(value) { this.onload(); }
+        }
+        const context = vm.createContext({
+            FileReader: Reader, Image: ImageStub,
+            document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => output }) }
+        });
+        vm.runInContext(code, context);
+        context.resizeBase64ImageFromFile({}, value => images.push(value), err => errors.push(err.message));
+        assert.equal(images.length, expectedSuccess ? 1 : 0);
+        assert.equal(errors.length, expectedSuccess ? 0 : 1);
+    });
+}
