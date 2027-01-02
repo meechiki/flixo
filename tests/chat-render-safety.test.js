@@ -7,12 +7,12 @@ const app = fs.readFileSync('app.js', 'utf8');
 const helpers = app.slice(app.indexOf('function escapeHtml('), app.indexOf('// Paste your Firebase Credentials'));
 const render = app.slice(app.indexOf('function renderActiveChatMessagesUI()'), app.indexOf('let chatImageSelectionRequest = 0;'));
 
-function setup(role, message, loadState = 'ready') {
+function setup(role, message, loadState = 'ready', firebaseEnabled = true, escrowAmount = 50) {
     const output = { innerHTML: '', scrollHeight: 0, scrollTop: 0 };
-    const state = { loggedInUser: { id: role }, activeRoomId: 'room-1', rooms: [{ id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none' }], activeRoomMessages: Array.isArray(message) ? message : [message] };
+    const state = { loggedInUser: { id: role }, activeRoomId: 'room-1', rooms: [{ id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', escrowAmount }], activeRoomMessages: Array.isArray(message) ? message : [message] };
     const context = vm.createContext({
         state, document: { getElementById: () => output }, MOCK_PHOTOS: { product: {} },
-        isFirebaseEnabled: true, proposalRejectingKey: null, chatMessagesLoadState: loadState, updateProposalUI() {}, applyChatComposerState() {}, Number, encodeURIComponent, JSON
+        isFirebaseEnabled: firebaseEnabled, proposalRejectingKey: null, chatMessagesLoadState: loadState, updateProposalUI() {}, applyChatComposerState() {}, Number, encodeURIComponent, JSON
     });
     vm.runInContext(helpers + render, context);
     vm.runInContext('renderActiveChatMessagesUI()', context);
@@ -46,6 +46,21 @@ test('buyer sees disabled reject actions for duplicate proposal timestamps', () 
     const html = setup('buyer', [proposal, { ...proposal }]);
     assert.match(html, /ข้อเสนอซ้ำ โหลดแชทใหม่/);
     assert.match(html, /title="ข้อเสนอมีเวลาอ้างอิงซ้ำ กรุณาโหลดแชทใหม่" disabled/);
+});
+
+test('buyer sees a disabled payment action for a stale local proposal', () => {
+    const proposal = { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', category: 'other', price: 50, imageBase64: 'data:image/jpeg;base64,aGVsbG8=' } };
+    const html = setup('buyer', proposal, 'ready', false, 60);
+    assert.match(html, /title="ยอดข้อเสนอนี้ไม่ตรงกับยอดปัจจุบันของดีล"/);
+    assert.match(html, /ข้อเสนอเดิม ดูรายการล่าสุด/);
+    assert.match(html, /onclick="openPaymentQR[^>]+disabled/);
+});
+
+test('buyer can open the current local demo proposal', () => {
+    const proposal = { sender: 'seller', isProposal: true, clientTimestamp: 12, proposal: { name: 'สินค้า', desc: 'รายละเอียด', category: 'other', price: 50, imageBase64: 'data:image/jpeg;base64,aGVsbG8=' } };
+    const html = setup('buyer', proposal, 'ready', false, 50);
+    assert.match(html, /ดูการชำระเงินจำลอง/);
+    assert.doesNotMatch(html, /ข้อเสนอเดิม ดูรายการล่าสุด/);
 });
 
 for (const role of ['buyer', 'seller']) test(`${role}: proposal without product photo cannot show actions`, () => {
