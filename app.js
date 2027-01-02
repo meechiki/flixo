@@ -4658,6 +4658,10 @@ function savePartnerNickname(roomId, partnerId, nickname) {
 
 function openRenamePartnerModal(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนตั้งชื่อคู่ค้า', 'error');
+        return;
+    }
     const room = state.rooms.find(r => r.id === roomId);
     if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
         showToast('บัญชีนี้ไม่มีสิทธิ์ตั้งชื่อคู่ค้าของดีลนี้', 'error');
@@ -4688,6 +4692,11 @@ function handleRenamePartnerKeypress(event) {
 }
 
 function submitPartnerNickname() {
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        closeModal('modal-rename-partner');
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนตั้งชื่อคู่ค้า', 'error');
+        return;
+    }
     const roomIdEl = document.getElementById('rename-partner-room-id');
     if (!roomIdEl) return;
     const roomId = roomIdEl.value;
@@ -4713,6 +4722,11 @@ function submitPartnerNickname() {
 }
 
 function clearPartnerNickname() {
+    if (isFirebaseEnabled && (!auth?.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== state.sessionAuthUid)) {
+        closeModal('modal-rename-partner');
+        showToast('เซสชันเปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้งก่อนคืนชื่อคู่ค้า', 'error');
+        return;
+    }
     const roomIdEl = document.getElementById('rename-partner-room-id');
     if (!roomIdEl) return;
     const roomId = roomIdEl.value;
