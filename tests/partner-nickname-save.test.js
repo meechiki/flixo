@@ -63,3 +63,17 @@ for (const role of ['buyer', 'seller']) {
         assert.equal(env.calls.toasts[0][1], 'error');
     });
 }
+
+for (const action of ['submitPartnerNickname', 'clearPartnerNickname']) {
+    for (const change of ['account', 'room']) {
+        test(`${action} closes stale modal after ${change} change`, () => {
+            const env = setup('buyer');
+            if (change === 'account') env.context.state.loggedInUser = { id: 'stranger' };
+            else env.context.state.rooms = [];
+            env.context[action]();
+            assert.equal(env.calls.saves.length, 0);
+            assert.equal(env.calls.closes, 1);
+            assert.match(env.calls.toasts[0][0], /ดีลหรือสิทธิ์บัญชีเปลี่ยนแล้ว/);
+        });
+    }
+}
