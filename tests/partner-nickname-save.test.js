@@ -6,12 +6,12 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function getPartnerNickname('), app.indexOf('/* ================= GLOBAL MODAL HELPERS'));
 
-function setup(role, storageFails = false) {
-    const state = { loggedInUser: { id: role }, rooms: [{ id: 'deal-1', buyerId: 'buyer', sellerId: 'seller' }] };
+function setup(role, storageFails = false, firebase = false) {
+    const state = { loggedInUser: { id: role }, sessionAuthUid: 'uid-current', rooms: [{ id: 'deal-1', buyerId: 'buyer', sellerId: 'seller' }] };
     const fields = { 'rename-partner-room-id': { value: 'deal-1', dataset: {} }, 'rename-partner-input': { value: 'ชื่อใหม่' } };
     const calls = { closes: 0, opens: 0, views: 0, toasts: [], saves: [] };
     const context = vm.createContext({
-        state,
+        state, isFirebaseEnabled: firebase, auth: { currentUser: { uid: 'uid-current', isAnonymous: false } },
         document: { getElementById: id => fields[id] || null, querySelectorAll: () => [] },
         localStorage: {
             getItem: () => '{}',
@@ -26,6 +26,18 @@ function setup(role, storageFails = false) {
     });
     vm.runInContext(code, context);
     return { context, calls, fields };
+}
+
+for (const action of ['openRenamePartnerModal', 'submitPartnerNickname', 'clearPartnerNickname']) {
+    test(`${action} refuses stale Firebase session`, () => {
+        const env = setup('buyer', false, true);
+        env.context.auth.currentUser.uid = 'uid-other';
+        env.context[action]('deal-1');
+        assert.equal(env.calls.opens, 0);
+        assert.equal(env.calls.saves.length, 0);
+        assert.equal(env.calls.closes, action === 'openRenamePartnerModal' ? 0 : 1);
+        assert.match(env.calls.toasts[0][0], /เซสชันเปลี่ยนแล้ว/);
+    });
 }
 
 for (const role of ['stranger', 'buyer']) {
