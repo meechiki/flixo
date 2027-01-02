@@ -18,7 +18,7 @@ function setup({ role = 'buyer', firebaseEnabled = false } = {}) {
     const context = vm.createContext({
         state, isFirebaseEnabled: firebaseEnabled, buyerReceiptEvidenceBase64: null,
         document: { getElementById: el }, validateImageFile: () => true,
-        resizeBase64ImageFromFile: (file, done) => callbacks.push(done),
+        resizeBase64ImageFromFile: (file, done, fail) => callbacks.push({ done, fail }),
         showToast: (...args) => notices.push(args), confirm: () => { confirmed++; return true; },
         getFormattedTime: () => 'now', updateViews() {}, Date,
         db: { collection() { writes++; throw Error('unexpected Firestore write'); } }
@@ -43,7 +43,7 @@ test('Firebase mode does not solicit evidence or release a held deal', () => {
 test('local buyer finishes a clearly simulated deal with same-room photo', () => {
     const env = setup();
     env.select();
-    env.callbacks[0]('photo');
+    env.callbacks[0].done('photo');
     env.trigger();
     assert.equal(env.room.escrowStatus, 'released');
     assert.equal(env.room.receiptEvidenceImg, 'photo');
@@ -69,7 +69,7 @@ test('photo from previous room cannot finish current deal', () => {
     const env = setup();
     env.select();
     env.state.activeRoomId = 'room-2';
-    env.callbacks[0]('old-photo');
+    env.callbacks[0].done('old-photo');
     env.state.activeRoomId = 'room-1';
     env.trigger();
     assert.equal(env.confirmed(), 0);
@@ -79,7 +79,7 @@ test('photo from previous room cannot finish current deal', () => {
 test('buyer invalid replacement clears old receipt photo and prevents completion', () => {
     const env = setup();
     env.select();
-    env.callbacks[0]('old-photo');
+    env.callbacks[0].done('old-photo');
     env.context.validateImageFile = () => false;
     env.select();
     assert.equal(env.context.buyerReceiptEvidenceBase64, null);
@@ -87,4 +87,15 @@ test('buyer invalid replacement clears old receipt photo and prevents completion
     env.trigger();
     assert.equal(env.room.escrowStatus, 'held');
     assert.equal(env.confirmed(), 0);
+});
+
+test('buyer image read failure explains retry and cannot finish demo deal', () => {
+    const env = setup();
+    env.select();
+    env.callbacks[0].fail();
+    env.trigger();
+    assert.equal(env.context.buyerReceiptEvidenceBase64, null);
+    assert.equal(env.room.escrowStatus, 'held');
+    assert.equal(env.confirmed(), 0);
+    assert.match(env.notices[0][0], /อ่านภาพ.*ไม่สำเร็จ/);
 });
