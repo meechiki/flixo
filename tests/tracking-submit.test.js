@@ -82,3 +82,16 @@ test('photo callback from previous room cannot attach to another deal', async ()
     env.callbacks[0]('photo');
     assert.equal(env.context.sellerShipEvidenceBase64, null);
 });
+
+test('seller invalid replacement clears old shipping photo and prevents submission', async () => {
+    const env = setup({ firebaseEnabled: false });
+    env.select();
+    env.callbacks[0]('old-photo');
+    env.context.validateImageFile = () => false;
+    env.select();
+    assert.equal(env.context.sellerShipEvidenceBase64, null);
+    assert.equal(env.el('ship-evidence-btn-label').textContent, 'แนบภาพสภาพสินค้า');
+    await vm.runInContext('submitTrackingNumber()', env.context);
+    assert.equal(env.room.trackingNumber, undefined);
+    assert.match(env.notices.at(-1)[0], /แนบภาพ/);
+});
