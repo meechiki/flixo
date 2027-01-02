@@ -99,3 +99,11 @@ test('buyer image read failure explains retry and cannot finish demo deal', () =
     assert.equal(env.confirmed(), 0);
     assert.match(env.notices[0][0], /อ่านภาพ.*ไม่สำเร็จ/);
 });
+
+test('buyer image error from previous deal does not appear on current deal', () => {
+    const env = setup();
+    env.select();
+    env.state.activeRoomId = 'room-2';
+    env.callbacks[0].fail();
+    assert.equal(env.notices.length, 0);
+});
