@@ -3187,6 +3187,9 @@ function handleReceiptEvidenceSelect(event) {
         if (wrap) wrap.style.display = 'block';
         if (label) label.textContent = 'ตรวจของครบแล้ว & จบดีลจำลอง';
         showToast('📸 แนบภาพสำเร็จ กดอีกครั้งเพื่อจบดีลจำลอง', 'success');
+    }, function() {
+        if (request !== receiptEvidenceRequest) return;
+        showToast('อ่านภาพที่ได้รับไม่สำเร็จ กรุณาเลือกภาพใหม่', 'error');
     });
 }
 
