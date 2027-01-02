@@ -75,3 +75,16 @@ test('photo from previous room cannot finish current deal', () => {
     assert.equal(env.confirmed(), 0);
     assert.equal(env.el('receipt-evidence-file-input').clickCount, 1);
 });
+
+test('buyer invalid replacement clears old receipt photo and prevents completion', () => {
+    const env = setup();
+    env.select();
+    env.callbacks[0]('old-photo');
+    env.context.validateImageFile = () => false;
+    env.select();
+    assert.equal(env.context.buyerReceiptEvidenceBase64, null);
+    assert.equal(env.el('confirm-receipt-btn-label').textContent, 'แนบภาพสินค้าและจบดีลจำลอง');
+    env.trigger();
+    assert.equal(env.room.escrowStatus, 'held');
+    assert.equal(env.confirmed(), 0);
+});
