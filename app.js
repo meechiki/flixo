@@ -4273,6 +4273,10 @@ function clearShipEvidence() {
     if (label) label.textContent = 'แนบภาพสภาพสินค้า';
 }
 function handleShipEvidenceSelect(event) {
+    if (isFirebaseEnabled) {
+        showToast('ยังแนบภาพจัดส่งไม่ได้: ต้องยืนยันรับชำระจากผู้ให้บริการที่เซิร์ฟเวอร์ก่อน', 'warning');
+        return;
+    }
     const file = event.target.files[0];
     if (!file) return;
     clearShipEvidence();
