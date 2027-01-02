@@ -21,7 +21,7 @@ function setup({ role = 'seller', firebaseEnabled = true } = {}) {
         state, sellerShipEvidenceBase64: null, isFirebaseEnabled: firebaseEnabled,
         document: { getElementById: el },
         validateImageFile: () => true,
-        resizeBase64ImageFromFile: (file, done) => callbacks.push(done),
+        resizeBase64ImageFromFile: (file, done, fail) => callbacks.push({ done, fail }),
         db: {
             collection() { return { doc() { return { collection() { return { doc() { return {}; } }; } }; } }; },
             batch() { return {
@@ -41,7 +41,7 @@ function setup({ role = 'seller', firebaseEnabled = true } = {}) {
 test('seller cannot claim shipment from an unverified Firebase hold', async () => {
     const env = setup();
     env.select();
-    env.callbacks[0]('photo');
+    env.callbacks[0].done('photo');
     await vm.runInContext('submitTrackingNumber()', env.context);
     assert.equal(env.calls.commit, 0);
     assert.equal(env.room.trackingNumber, undefined);
@@ -52,7 +52,7 @@ test('seller cannot claim shipment from an unverified Firebase hold', async () =
 test('local demo seller can submit a tracking number without Firestore writes', async () => {
     const env = setup({ firebaseEnabled: false });
     env.select();
-    env.callbacks[0]('photo');
+    env.callbacks[0].done('photo');
     await vm.runInContext('submitTrackingNumber()', env.context);
     assert.equal(env.calls.commit, 0);
     assert.equal(env.room.trackingNumber, 'TH123');
@@ -79,14 +79,14 @@ test('photo callback from previous room cannot attach to another deal', async ()
     const env = setup();
     env.select();
     env.state.activeRoomId = 'room-2';
-    env.callbacks[0]('photo');
+    env.callbacks[0].done('photo');
     assert.equal(env.context.sellerShipEvidenceBase64, null);
 });
 
 test('seller invalid replacement clears old shipping photo and prevents submission', async () => {
     const env = setup({ firebaseEnabled: false });
     env.select();
-    env.callbacks[0]('old-photo');
+    env.callbacks[0].done('old-photo');
     env.context.validateImageFile = () => false;
     env.select();
     assert.equal(env.context.sellerShipEvidenceBase64, null);
@@ -94,4 +94,14 @@ test('seller invalid replacement clears old shipping photo and prevents submissi
     await vm.runInContext('submitTrackingNumber()', env.context);
     assert.equal(env.room.trackingNumber, undefined);
     assert.match(env.notices.at(-1)[0], /แนบภาพ/);
+});
+
+test('seller image read failure explains retry and cannot submit tracking', async () => {
+    const env = setup({ firebaseEnabled: false });
+    env.select();
+    env.callbacks[0].fail();
+    await vm.runInContext('submitTrackingNumber()', env.context);
+    assert.equal(env.context.sellerShipEvidenceBase64, null);
+    assert.equal(env.room.trackingNumber, undefined);
+    assert.match(env.notices[0][0], /อ่านภาพไม่สำเร็จ/);
 });
