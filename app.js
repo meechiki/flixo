@@ -4461,6 +4461,9 @@ function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
             const canvas = document.createElement('canvas');
             let width = img.width;
             let height = img.height;
+            if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+                throw new Error('Invalid image dimensions');
+            }
             const max_size = 500;
             if (width > height) {
                 if (width > max_size) {
@@ -4478,6 +4481,9 @@ function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+            if (typeof dataUrl !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)) {
+                throw new Error('Invalid resized image');
+            }
             callback(dataUrl);
             } catch (err) { onError(err); }
         };
