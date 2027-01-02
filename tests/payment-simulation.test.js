@@ -7,7 +7,7 @@ const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function openPaymentQR('), app.indexOf('// Spec 1.3.1.10:'));
 
 function setup(firebaseEnabled) {
-    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', escrowAmount: 0, messages: [] };
+    const room = { id: 'room-1', buyerId: 'buyer', sellerId: 'seller', escrowStatus: 'none', escrowAmount: 500, messages: [] };
     const notices = [];
     const elements = new Map();
     const el = id => {
@@ -32,7 +32,7 @@ test('Firebase mode blocks both UI entry and direct simulation call without writ
     vm.runInContext("openPaymentQR('room-1', 500)", env.context);
     vm.runInContext('simulateKycPaymentSuccess()', env.context);
     assert.equal(env.room.escrowStatus, 'none');
-    assert.equal(env.room.escrowAmount, 0);
+    assert.equal(env.room.escrowAmount, 500);
     assert.equal(env.writes(), 0);
     assert.equal(env.room.messages.length, 0);
     assert.match(env.notices[0][0], /ยังไม่เปิดรับชำระเงินจริง/);
@@ -41,7 +41,7 @@ test('Firebase mode blocks both UI entry and direct simulation call without writ
 test('local prototype uses explicit simulated status and message', () => {
     const env = setup(false);
     vm.runInContext("openPaymentQR('room-1', 500)", env.context);
-    assert.equal(env.room.escrowAmount, 0, 'opening or cancelling the modal must not change the deal amount');
+    assert.equal(env.room.escrowAmount, 500, 'opening or cancelling the modal must not change the deal amount');
     vm.runInContext('simulateKycPaymentSuccess()', env.context);
     assert.equal(env.room.escrowStatus, 'held');
     assert.equal(env.room.escrowAmount, 500);
@@ -50,11 +50,29 @@ test('local prototype uses explicit simulated status and message', () => {
     assert.equal(env.writes(), 0);
 });
 
+test('buyer cannot open simulated payment with a different deal amount', () => {
+    const env = setup(false);
+    vm.runInContext("openPaymentQR('room-1', 1)", env.context);
+    assert.equal(env.context.window.pendingPaymentRoomId, undefined);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.match(env.notices[0][0], /เปิดขั้นตอนชำระเงินจำลองไม่ได้/);
+});
+
+test('changed proposal amount prevents confirming an old simulated payment modal', () => {
+    const env = setup(false);
+    vm.runInContext("openPaymentQR('room-1', 500)", env.context);
+    env.room.escrowAmount = 600;
+    vm.runInContext('simulateKycPaymentSuccess()', env.context);
+    assert.equal(env.room.escrowStatus, 'none');
+    assert.equal(env.room.messages.length, 0);
+    assert.match(env.notices.at(-1)[0], /ยอดข้อเสนอเปลี่ยนแล้ว/);
+});
+
 test('seller cannot start or complete buyer payment simulation', () => {
     const env = setup(false);
     env.context.state.loggedInUser.id = 'seller';
     vm.runInContext("openPaymentQR('room-1', 500)", env.context);
-    assert.equal(env.room.escrowAmount, 0);
+    assert.equal(env.room.escrowAmount, 500);
     env.context.window.pendingPaymentRoomId = 'room-1';
     env.context.window.pendingPaymentAmount = 500;
     vm.runInContext('simulateKycPaymentSuccess()', env.context);
@@ -80,7 +98,7 @@ test('cancelling payment modal clears pending amount without changing deal', () 
     vm.runInContext(closeCode, env.context);
     vm.runInContext("openPaymentQR('room-1', 500)", env.context);
     vm.runInContext("closeModal('modal-qr-pay')", env.context);
-    assert.equal(env.room.escrowAmount, 0);
+    assert.equal(env.room.escrowAmount, 500);
     assert.equal(env.room.escrowStatus, 'none');
     assert.equal(env.context.window.pendingPaymentAmount, null);
     assert.equal(env.context.window.pendingPaymentRoomId, null);
