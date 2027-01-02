@@ -41,7 +41,8 @@ function setup({ role = 'seller', firebaseEnabled = true } = {}) {
 test('seller cannot claim shipment from an unverified Firebase hold', async () => {
     const env = setup();
     env.select();
-    env.callbacks[0].done('photo');
+    assert.equal(env.callbacks.length, 0);
+    assert.equal(env.context.sellerShipEvidenceBase64, null);
     await vm.runInContext('submitTrackingNumber()', env.context);
     assert.equal(env.calls.commit, 0);
     assert.equal(env.room.trackingNumber, undefined);
@@ -76,7 +77,7 @@ test('local seller needs a photo from the same deal before submitting', async ()
 });
 
 test('photo callback from previous room cannot attach to another deal', async () => {
-    const env = setup();
+    const env = setup({ firebaseEnabled: false });
     env.select();
     env.state.activeRoomId = 'room-2';
     env.callbacks[0].done('photo');
