@@ -3105,7 +3105,7 @@ function openPaymentQR(roomId, amount) {
         return;
     }
     const targetRoom = state.rooms.find(r => r.id === roomId);
-    if (!targetRoom || state.activeRoomId !== roomId || targetRoom.buyerId !== state.loggedInUser?.id || targetRoom.escrowStatus !== 'none' || targetRoom.status === 'closed' || targetRoom.hasDispute || !Number.isFinite(amount) || amount <= 0) {
+    if (!targetRoom || state.activeRoomId !== roomId || targetRoom.buyerId !== state.loggedInUser?.id || targetRoom.escrowStatus !== 'none' || targetRoom.status === 'closed' || targetRoom.hasDispute || !Number.isFinite(amount) || amount <= 0 || amount !== targetRoom.escrowAmount) {
         showToast('เปิดขั้นตอนชำระเงินจำลองไม่ได้ กรุณาตรวจสอบดีลและบทบาทผู้ซื้อ', 'warning');
         return;
     }
@@ -3135,6 +3135,10 @@ function simulateKycPaymentSuccess() {
     if (!roomId || !Number.isFinite(amount) || amount <= 0) return;
     const activeRoom = state.rooms.find(r => r.id === roomId);
     if (!activeRoom || roomId !== state.activeRoomId || activeRoom.buyerId !== state.loggedInUser?.id || activeRoom.escrowStatus !== 'none' || activeRoom.status === 'closed' || activeRoom.hasDispute) return;
+    if (amount !== activeRoom.escrowAmount) {
+        showToast('ยอดข้อเสนอเปลี่ยนแล้ว กรุณาตรวจสอบข้อเสนอใหม่ก่อนจำลองชำระเงิน', 'warning');
+        return;
+    }
     closeModal('modal-qr-pay');
     // Local prototype only: no provider payment or held funds.
     activeRoom.escrowStatus = 'held';
