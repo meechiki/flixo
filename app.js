@@ -2987,14 +2987,16 @@ async function sendProductProposal() {
     
     const sendBtn = document.querySelector('#seller-panel button[onclick="sendProductProposal()"]');
     const name = document.getElementById('prop-name').value;
-    const price = parseFloat(document.getElementById('prop-price').value.replace(/,/g, ''));
+    const priceText = document.getElementById('prop-price').value;
+    const normalizedPrice = priceText.trim();
+    const validPriceText = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(normalizedPrice);
+    const price = validPriceText ? Number(normalizedPrice.replace(/,/g, '')) : NaN;
     const type = document.getElementById('prop-type').value;
     const category = document.getElementById('prop-category') ? document.getElementById('prop-category').value : 'other';
     const imageBase64 = window.propImageBase64 || null;
     const desc = document.getElementById('prop-desc').value;
-    const priceText = document.getElementById('prop-price').value;
     
-    if (!name.trim() || !desc.trim() || !Number.isFinite(price) || price <= 0) {
+    if (!name.trim() || !desc.trim() || !Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(Math.round(price * 100))) {
         showToast('กรุณากรอกชื่อสินค้า รายละเอียด และราคาให้ถูกต้อง', 'error');
         return;
     }
