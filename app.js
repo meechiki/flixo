@@ -4651,7 +4651,10 @@ function savePartnerNickname(roomId, partnerId, nickname) {
 function openRenamePartnerModal(roomId) {
     document.querySelectorAll('.deal-context-menu').forEach(m => m.remove());
     const room = state.rooms.find(r => r.id === roomId);
-    if (!room) return;
+    if (!room || ![room.buyerId, room.sellerId].includes(state.loggedInUser?.id)) {
+        showToast('บัญชีนี้ไม่มีสิทธิ์ตั้งชื่อคู่ค้าของดีลนี้', 'error');
+        return;
+    }
     
     const isBuyer = room.buyerId === state.loggedInUser.id;
     const partnerId = isBuyer ? room.sellerId : room.buyerId;
