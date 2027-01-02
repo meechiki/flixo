@@ -4441,9 +4441,21 @@ function validateImageFile(file) {
 }
 
 function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
-    const reader = new FileReader();
+    let reader;
+    try {
+        reader = new FileReader();
+    } catch (err) {
+        onError(err);
+        return;
+    }
     reader.onload = function(e) {
-        const img = new Image();
+        let img;
+        try {
+            img = new Image();
+        } catch (err) {
+            onError(err);
+            return;
+        }
         img.onload = function() {
             try {
             const canvas = document.createElement('canvas');
@@ -4470,10 +4482,10 @@ function resizeBase64ImageFromFile(file, callback, onError = () => {}) {
             } catch (err) { onError(err); }
         };
         img.onerror = onError;
-        img.src = e.target.result;
+        try { img.src = e.target.result; } catch (err) { onError(err); }
     };
     reader.onerror = onError;
-    reader.readAsDataURL(file);
+    try { reader.readAsDataURL(file); } catch (err) { onError(err); }
 }
 
 function deleteRoom(roomId) {
