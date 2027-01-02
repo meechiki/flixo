@@ -6,11 +6,11 @@ const vm = require('node:vm');
 const app = fs.readFileSync('app.js', 'utf8');
 const code = app.slice(app.indexOf('function togglePinRoom('), app.indexOf('function toggleArchiveRoom('));
 
-function setup(role, storageFails = false) {
-    const state = { loggedInUser: { id: role }, rooms: [{ id: 'deal-1', buyerId: 'buyer', sellerId: 'seller' }], pinnedRooms: [] };
+function setup(role, storageFails = false, firebase = false) {
+    const state = { loggedInUser: { id: role }, sessionAuthUid: 'uid-current', rooms: [{ id: 'deal-1', buyerId: 'buyer', sellerId: 'seller' }], pinnedRooms: [] };
     const calls = { saves: [], toasts: [], renders: 0 };
     const context = vm.createContext({
-        state, document: { querySelectorAll: () => [] },
+        state, isFirebaseEnabled: firebase, auth: { currentUser: { uid: 'uid-current', isAnonymous: false } }, document: { querySelectorAll: () => [] },
         localStorage: { setItem(key, value) {
             if (storageFails) throw new Error('storage blocked');
             calls.saves.push([key, value]);
@@ -20,6 +20,19 @@ function setup(role, storageFails = false) {
     });
     vm.runInContext(code, context);
     return { state, calls, context };
+}
+
+for (const pinned of [false, true]) {
+    test(`stale Firebase session cannot ${pinned ? 'unpin' : 'pin'} deal`, () => {
+        const env = setup('buyer', false, true);
+        if (pinned) env.state.pinnedRooms = ['deal-1'];
+        env.context.auth.currentUser.uid = 'uid-other';
+        env.context.togglePinRoom('deal-1');
+        assert.deepEqual(env.state.pinnedRooms, pinned ? ['deal-1'] : []);
+        assert.equal(env.calls.saves.length, 0);
+        assert.equal(env.calls.renders, 0);
+        assert.match(env.calls.toasts[0][0], /เซสชันเปลี่ยนแล้ว/);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {
