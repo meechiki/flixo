@@ -3163,18 +3163,19 @@ function clearReceiptEvidence() {
     buyerReceiptEvidenceKey = null;
     const input = document.getElementById('receipt-evidence-file-input');
     const wrap = document.getElementById('receipt-evidence-preview-wrap');
+    const label = document.getElementById('confirm-receipt-btn-label');
     if (input) input.value = '';
     if (wrap) wrap.style.display = 'none';
+    if (label) label.textContent = 'แนบภาพสินค้าและจบดีลจำลอง';
 }
 function handleReceiptEvidenceSelect(event) {
     if (isFirebaseEnabled) return;
     const file = event.target.files[0];
     if (!file) return;
+    clearReceiptEvidence();
     if (!validateImageFile(file)) return;
     const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
-    const request = ++receiptEvidenceRequest;
-    buyerReceiptEvidenceBase64 = null;
-    buyerReceiptEvidenceKey = null;
+    const request = receiptEvidenceRequest;
     resizeBase64ImageFromFile(file, function(resizedBase64) {
         if (request !== receiptEvidenceRequest || key !== `${state.loggedInUser?.id}:${state.activeRoomId}`) return;
         buyerReceiptEvidenceBase64 = resizedBase64;
@@ -4271,11 +4272,10 @@ function clearShipEvidence() {
 function handleShipEvidenceSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
+    clearShipEvidence();
     if (!validateImageFile(file)) return;
     const key = `${state.loggedInUser?.id}:${state.activeRoomId}`;
-    const request = ++shipEvidenceRequest;
-    sellerShipEvidenceBase64 = null;
-    sellerShipEvidenceKey = null;
+    const request = shipEvidenceRequest;
     const label = document.getElementById('ship-evidence-btn-label');
     if (label) label.textContent = 'กำลังเตรียมภาพ…';
     resizeBase64ImageFromFile(file, function(resizedBase64) {
