@@ -9,10 +9,10 @@ const code = app.slice(app.indexOf('function getPartnerNickname('), app.indexOf(
 function setup(role, storageFails = false) {
     const state = { loggedInUser: { id: role }, rooms: [{ id: 'deal-1', buyerId: 'buyer', sellerId: 'seller' }] };
     const fields = { 'rename-partner-room-id': { value: 'deal-1' }, 'rename-partner-input': { value: 'ชื่อใหม่' } };
-    const calls = { closes: 0, views: 0, toasts: [], saves: [] };
+    const calls = { closes: 0, opens: 0, views: 0, toasts: [], saves: [] };
     const context = vm.createContext({
         state,
-        document: { getElementById: id => fields[id] || null },
+        document: { getElementById: id => fields[id] || null, querySelectorAll: () => [] },
         localStorage: {
             getItem: () => '{}',
             setItem(key, value) {
@@ -20,11 +20,21 @@ function setup(role, storageFails = false) {
                 calls.saves.push([key, value]);
             }
         },
-        closeModal: () => { calls.closes++; }, updateViews: () => { calls.views++; },
+        closeModal: () => { calls.closes++; }, openModal: () => { calls.opens++; },
+        setTimeout() {}, updateViews: () => { calls.views++; },
         showToast: (...args) => calls.toasts.push(args), console: { error() {} }
     });
     vm.runInContext(code, context);
     return { context, calls, fields };
+}
+
+for (const role of ['stranger', 'buyer']) {
+    test(`${role}: partner nickname modal opens only for deal participant`, () => {
+        const env = setup(role);
+        env.context.openRenamePartnerModal('deal-1');
+        assert.equal(env.calls.opens, role === 'buyer' ? 1 : 0);
+        if (role === 'stranger') assert.match(env.calls.toasts[0][0], /ไม่มีสิทธิ์ตั้งชื่อคู่ค้า/);
+    });
 }
 
 for (const role of ['buyer', 'seller']) {
